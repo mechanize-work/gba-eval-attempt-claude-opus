@@ -243,8 +243,8 @@ impl Cpu {
         self.set_flag(FLAG_I, true);
         self.r[15] = 0x18;
         self.flush_pipeline(bus);
-        // ARM7TDMI IRQ exception entry takes ~3 cycles (1S + 2N for pipeline
-        // refill at the IRQ vector).
+        // ARM7TDMI IRQ exception entry takes ~3 cycles internal + some prefetch
+        // overhead at the new vector. Real hardware: 1S + 2N + pipeline refill.
         bus.tick(3);
     }
 
