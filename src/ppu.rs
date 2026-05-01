@@ -641,8 +641,8 @@ impl Ppu {
                 let color = u16::from_le_bytes([self.palette[color_idx * 2], self.palette[color_idx * 2 + 1]]);
 
                 let cur = &self.line_obj[screen_x as usize];
-                // Lower priority value = drawn first (higher priority)
-                // OAM iteration is reverse so lower-numbered sprite wins ties (already handled).
+                // Forward iteration: sprite 0 writes first, lower-numbered
+                // sprite wins ties (strict-less overwrite preserves earliest).
                 if !cur.valid || priority < cur.priority {
                     self.line_obj[screen_x as usize] = Pixel {
                         color,

@@ -534,6 +534,8 @@ fn fmt15(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
         cpu.r[rb] = base.wrapping_add(0x40);
         return cycles;
     }
+    let count = list.count_ones();
+    let writeback_addr = base.wrapping_add(count * 4);
     let mut first = true;
     for i in 0..8 {
         if list & (1 << i) != 0 {
@@ -541,8 +543,9 @@ fn fmt15(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
                 cpu.r[i] = bus.read32(addr & !3);
             } else {
                 let mut v = cpu.r[i];
-                if first && i == rb {
-                    v = base;
+                if i == rb {
+                    // STMIA with base in list: original base if first, else writeback.
+                    v = if first { base } else { writeback_addr };
                 }
                 bus.write32(addr & !3, v);
             }

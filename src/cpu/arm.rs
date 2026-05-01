@@ -584,8 +584,10 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
             } else {
                 let mut v = cpu.r[i];
                 if i == 15 { v = v.wrapping_add(4); }
-                if first && i == rn as usize && w {
-                    v = base;
+                if i == rn as usize && w {
+                    // STM with base in list + writeback: original base if base
+                    // is the lowest register in the list, otherwise new base.
+                    v = if first { base } else { writeback_addr };
                 }
                 bus.write32(addr & !3, v);
             }
