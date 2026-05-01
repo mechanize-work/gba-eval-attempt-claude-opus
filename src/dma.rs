@@ -171,6 +171,8 @@ pub fn dma_step(_bus: &mut Bus) -> bool {
         let mut src = c.src;
         let mut dst = c.dst;
         let mut count = c.count;
+        // 2-cycle DMA startup latency before transfers begin.
+        _bus.tick(2);
         while count > 0 {
             if word {
                 let v = _bus.read32(src);
