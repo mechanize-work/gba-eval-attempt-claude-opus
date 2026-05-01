@@ -142,7 +142,8 @@ impl DmaController {
     }
 }
 
-/// Free-function step so we can take &mut Bus.
+/// Free-function step — runs at most one DMA channel transfer round.
+/// Returns true if a DMA actually ran. Stops when no active channels remain.
 pub fn dma_step(_bus: &mut Bus) -> bool {
         // Find highest priority active channel
         let mut chosen = None;

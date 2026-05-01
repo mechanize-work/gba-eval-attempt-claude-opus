@@ -465,7 +465,17 @@ impl Apu {
     }
 
     pub fn write16(&mut self, addr: u32, val: u16) {
-        match addr & 0xFFF {
+        let off = addr & 0xFFF;
+        // When master is off, only writes to SOUNDCNT_X (0x084) and SOUNDBIAS (0x088)
+        // are accepted. Other writes are ignored.
+        let master_on = self.soundcnt_x & 0x80 != 0;
+        if !master_on && off != 0x084 && off != 0x088 {
+            // Allow FIFO writes too — games may pre-load FIFO before enabling sound
+            if !(off >= 0x0A0 && off <= 0x0A7) {
+                return;
+            }
+        }
+        match off {
             0x060 => self.write_ch1_lo(val),
             0x062 => self.write_ch1_hi(val),
             0x064 => self.write_ch1_freq(val),
@@ -483,7 +493,22 @@ impl Apu {
                 if val & 0x0800 != 0 { self.fifo_a.clear(); self.fifo_a_sample = 0; }
                 if val & 0x8000 != 0 { self.fifo_b.clear(); self.fifo_b_sample = 0; }
             }
-            0x084 => self.soundcnt_x = (self.soundcnt_x & 0x000F) | (val & 0x0080),
+            0x084 => {
+                let was_on = self.soundcnt_x & 0x80 != 0;
+                let now_on = val & 0x80 != 0;
+                self.soundcnt_x = (self.soundcnt_x & 0x000F) | (val & 0x0080);
+                if was_on && !now_on {
+                    // Master disabled — reset channel state
+                    self.ch1.enabled = false;
+                    self.ch2.enabled = false;
+                    self.ch3.enabled = false;
+                    self.ch4.enabled = false;
+                    self.fifo_a.clear();
+                    self.fifo_b.clear();
+                    self.fifo_a_sample = 0;
+                    self.fifo_b_sample = 0;
+                }
+            }
             0x088 => self.soundbias = val,
             0x090..=0x09F => {
                 let off = (addr & 0xF) as usize;

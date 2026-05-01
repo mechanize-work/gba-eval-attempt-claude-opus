@@ -467,7 +467,16 @@ impl Bus {
             0x100..=0x10F => self.timers.write16(a as u32, val),
 
             0x130 => {} // KEYINPUT read-only
-            0x132 => self.keypad.cnt = val & 0xC3FF,
+            0x132 => {
+                self.keypad.cnt = val & 0xC3FF;
+                // Re-evaluate keypad IRQ on KEYCNT change
+                if self.keypad.irq_pending() {
+                    self.if_ |= IRQ_KEYPAD;
+                    if self.ie & IRQ_KEYPAD != 0 {
+                        self.halted = false;
+                    }
+                }
+            }
 
             0x200 => self.ie = val & 0x3FFF,
             0x202 => self.if_ &= !val,
