@@ -633,6 +633,10 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             bus.ime = false;
             bus.ie = 0;
             bus.if_ = 0;
+            // Real BIOS sets POSTFLG to 1 after the boot sequence runs, so
+            // cart code can distinguish a SoftReset (POSTFLG=1) from a cold
+            // power-on (POSTFLG=0).
+            bus.postflg = 1;
             cpu.flush_pipeline(bus);
             // Real BIOS SoftReset: ~200 cycles for 0x200-byte clear plus setup.
             bus.tick(200);
