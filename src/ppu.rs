@@ -478,7 +478,9 @@ impl Ppu {
         // Iterate OAM in priority order. Each OAM entry is 8 bytes (attr0/1/2 + filler).
         let one_dim = self.dispcnt & 0x0040 != 0;
         let bitmap_mode = (self.dispcnt & 0x7) >= 3;
-        for n in (0..128).rev() {
+        // Iterate forward: sprite 0 writes first; later sprites only overwrite
+        // if they have strictly lower priority value (= higher visual priority).
+        for n in 0..128 {
             let oam_off = n * 8;
             let attr0 = u16::from_le_bytes([self.oam[oam_off], self.oam[oam_off + 1]]);
             let attr1 = u16::from_le_bytes([self.oam[oam_off + 2], self.oam[oam_off + 3]]);
@@ -493,7 +495,7 @@ impl Ppu {
             let double_size = affine && attr0 & 0x200 != 0;
             let y_pos = (attr0 & 0xFF) as i32;
             let mut shape = (attr0 >> 14) & 3;
-            let mut size = (attr1 >> 14) & 3;
+            let size = (attr1 >> 14) & 3;
             let bpp8 = attr0 & 0x2000 != 0;
 
             // Sprite size lookup
@@ -677,12 +679,12 @@ impl Ppu {
         let h = self.winh[win];
         let v = self.winv[win];
         let x1 = (h >> 8) as usize;
-        let x2 = (h & 0xFF) as usize;
+        let mut x2 = (h & 0xFF) as usize;
         let y1 = (v >> 8) as usize;
-        let y2 = (v & 0xFF) as usize;
-        let in_x = if x1 <= x2 { x >= x1 && x < x2 } else { x >= x1 || x < x2 };
-        let in_y = if y1 <= y2 { y >= y1 && y < y2 } else { y >= y1 || y < y2 };
-        in_x && in_y
+        let mut y2 = (v & 0xFF) as usize;
+        if x2 > 240 || x1 > x2 { x2 = 240; }
+        if y2 > 160 || y1 > y2 { y2 = 160; }
+        x >= x1 && x < x2 && y >= y1 && y < y2
     }
 
     fn apply_blend(&self, x: usize, top_layer: u8, top_color: u16, mode: u16) -> u16 {

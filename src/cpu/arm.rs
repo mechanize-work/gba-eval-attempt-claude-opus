@@ -59,9 +59,6 @@ pub fn execute(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         // Data processing
         return op_data_processing(cpu, bus, op);
     }
-    if std::env::var("TRACE_UNDEF").is_ok() {
-        eprintln!("UNDEF ARM op={:08x} at PC={:08x}", op, cpu.r[15].wrapping_sub(8));
-    }
     1
 }
 

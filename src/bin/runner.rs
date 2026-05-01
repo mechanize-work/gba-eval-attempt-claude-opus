@@ -97,8 +97,12 @@ fn main() {
             // Read 0x03007FF8 (BIOS IRQ flag) and 0x03007FFC (user IRQ handler ptr)
             let irq_flag = u32::from_le_bytes(gba.bus.iwram[0x7FF8..0x7FFC].try_into().unwrap());
             let irq_handler = u32::from_le_bytes(gba.bus.iwram[0x7FFC..0x8000].try_into().unwrap());
-            eprintln!("frame {}: dispcnt={:04x} bg2cnt={:04x} bg3cnt={:04x} bg2hofs={:04x} bg2vofs={:04x} bg3hofs={:04x} bg3vofs={:04x} pal[0..8]={:?} vnz={} pnz={}",
-                fi, p.dispcnt, p.bgcnt[2], p.bgcnt[3], p.bghofs[2], p.bgvofs[2], p.bghofs[3], p.bgvofs[3], &p.palette[0..8], vram_nz, pal_nz);
+            eprintln!("frame {}: dispcnt={:04x} bgcnt=[{:04x},{:04x},{:04x},{:04x}] bghofs=[{:03x},{:03x},{:03x},{:03x}] bgvofs=[{:03x},{:03x},{:03x},{:03x}] pal[0..16]={:?} vnz={} pnz={}",
+                fi, p.dispcnt,
+                p.bgcnt[0], p.bgcnt[1], p.bgcnt[2], p.bgcnt[3],
+                p.bghofs[0], p.bghofs[1], p.bghofs[2], p.bghofs[3],
+                p.bgvofs[0], p.bgvofs[1], p.bgvofs[2], p.bgvofs[3],
+                &p.palette[0..16], vram_nz, pal_nz);
             let _ = irq_flag; let _ = irq_handler; let _ = oam_nz;
         }
     }

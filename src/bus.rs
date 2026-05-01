@@ -338,9 +338,6 @@ impl Bus {
         let a = addr & !3;
         let region = Self::region(a);
         self.write_count_by_region[region as usize] += 1;
-        if std::env::var("TRACE_PAL_WRITE").is_ok() && (region == 5 || region == 6 || region == 7) {
-            eprintln!("write32 region={:x} a={:08x} val={:08x}", region, a, val);
-        }
         match region {
             0x2 => {
                 let off = (a as usize) & 0x3FFFC;
