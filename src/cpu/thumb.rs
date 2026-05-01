@@ -649,16 +649,17 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             true
         }
         0x02 => {
-            // Halt: set IME=1, halt CPU. Approximate the BIOS dispatch overhead.
-            bus.ime = true;
+            // Halt: just set CPU halted. Real BIOS writes HALTCNT only — IME is
+            // the user's responsibility. Approximate BIOS dispatch overhead
+            // (real BIOS Halt is roughly ~20 cycles: SVC entry, push/pop,
+            // STRB to HALTCNT, return).
             bus.halted = true;
-            bus.tick(40);
+            bus.tick(20);
             true
         }
         0x03 => {
-            // Stop: set IME=1, enter low-power mode. CPU stays halted until a
-            // KEYPAD or GAMEPAK IRQ occurs.
-            bus.ime = true;
+            // Stop: enter low-power mode. CPU stays halted until a KEYPAD or
+            // GAMEPAK IRQ occurs (we approximate via the standard halt-wake).
             bus.stopped = true;
             bus.halted = true;
             bus.tick(40);
@@ -666,11 +667,13 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
         }
         0x27 => {
             // CustomHalt: write r2's low byte to HALTCNT (controls Halt/Stop).
+            // Both Halt and Stop modes put the CPU in halted state — Stop
+            // additionally restricts wake sources but our halt-wake (any
+            // IE-matched IRQ) is a close-enough approximation.
             let val = cpu.r[2] as u8;
+            bus.halted = true;
             if val & 0x80 != 0 {
                 bus.stopped = true;
-            } else {
-                bus.halted = true;
             }
             bus.tick(40);
             true
