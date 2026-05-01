@@ -733,34 +733,29 @@ impl Ppu {
         let semi = top_layer == 4 && self.line_obj[x].semi_transparent;
         let top_is_first = (layer_bit(top_layer) & top_target) != 0;
 
-        // Find layer just below top
+        // Find layer just below top — walk priorities OBJ-first then BG0..3 at each prio.
         let mut second_layer = 5u8;
         let mut second_color = u16::from_le_bytes([self.palette[0], self.palette[1]]);
-
         let mut found_top = false;
-        let mask = 0x3F; // window already applied; this layer ordering assumes priority top
-        // re-walk priorities and find second valid
-        let win_mask = mask;
-        let _ = win_mask;
-        for prio in 0..4u8 {
-            // OBJ
-            if !found_top || second_layer == 5 {
-                if self.line_obj[x].valid && self.line_obj[x].priority == prio {
-                    if !found_top && top_layer == 4 { found_top = true; continue; }
-                    if found_top { second_layer = 4; second_color = self.line_obj[x].color; break; }
+        'outer: for prio in 0..4u8 {
+            if self.line_obj[x].valid && self.line_obj[x].priority == prio {
+                if !found_top && top_layer == 4 {
+                    found_top = true;
+                } else if found_top {
+                    second_layer = 4; second_color = self.line_obj[x].color;
+                    break 'outer;
                 }
-                for bg in 0..4 {
-                    if self.line_bg[bg][x].valid && self.line_bg[bg][x].priority == prio {
-                        if !found_top && top_layer == bg as u8 {
-                            found_top = true; continue;
-                        }
-                        if found_top { second_layer = bg as u8; second_color = self.line_bg[bg][x].color; break; }
+            }
+            for bg in 0..4 {
+                if self.line_bg[bg][x].valid && self.line_bg[bg][x].priority == prio {
+                    if !found_top && top_layer == bg as u8 {
+                        found_top = true;
+                    } else if found_top {
+                        second_layer = bg as u8; second_color = self.line_bg[bg][x].color;
+                        break 'outer;
                     }
                 }
             }
-        }
-        if !found_top {
-            second_layer = 5;
         }
         let second_is_target = (layer_bit(second_layer) & bot_target) != 0;
 
