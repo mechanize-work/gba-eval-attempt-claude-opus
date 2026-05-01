@@ -543,6 +543,7 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         0x8..=0xD => 1, // ROM
         _ => 0,
     };
+    let mut pending_spsr_restore = false;
     if !empty {
         for i in 0..16 {
             if list & (1 << i) == 0 { continue; }
@@ -552,13 +553,10 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
                     cpu.flush_pipeline(bus);
                     cycles += 2;
                     if s {
-                        let spsr = cpu.spsr;
-                        if user_bank {
-                            // shouldn't happen if list has 15
-                        }
-                        let new_mode = spsr & 0x1F;
-                        cpu.switch_mode(new_mode);
-                        cpu.cpsr = spsr;
+                        // Defer the CPSR/mode restore until after writeback so
+                        // the base-register update applies to the OLD mode's
+                        // bank, not the restored one.
+                        pending_spsr_restore = true;
                     }
                 }
             } else {
@@ -596,6 +594,13 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         if !loaded_rn {
             cpu.r[rn] = writeback_addr;
         }
+    }
+
+    if pending_spsr_restore {
+        let spsr = cpu.spsr;
+        let new_mode = spsr & 0x1F;
+        cpu.switch_mode(new_mode);
+        cpu.cpsr = spsr;
     }
     cycles
 }

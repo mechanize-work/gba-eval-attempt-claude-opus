@@ -499,6 +499,13 @@ impl Bus {
             0x208 => self.ime = (val & 1) != 0,
             0x20A => {}
 
+            // POSTFLG (0x300) + HALTCNT (0x301): 16-bit write should drive both
+            // byte registers; otherwise STRH-style writes silently no-op.
+            0x300 => {
+                self.write_io8(0x4000300, val as u8);
+                self.write_io8(0x4000301, (val >> 8) as u8);
+            }
+
             _ => {}
         }
     }
