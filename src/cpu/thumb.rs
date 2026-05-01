@@ -602,9 +602,10 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             true
         }
         0x02 => {
-            // Halt: set IME=1, halt CPU
+            // Halt: set IME=1, halt CPU. Approximate the BIOS dispatch overhead.
             bus.ime = true;
             bus.halted = true;
+            bus.tick(40);
             true
         }
         0x06 => {
@@ -724,6 +725,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                     }
                 }
             }
+            // Approximate BIOS CpuSet timing — ~2 cycles per unit transferred.
+            bus.tick(count * 2);
             true
         }
         0x0C => {
