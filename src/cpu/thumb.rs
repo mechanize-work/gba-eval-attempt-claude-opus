@@ -625,6 +625,37 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             cpu.r[3] = (q.wrapping_abs()) as u32;
             true
         }
+        0x04 | 0x05 => {
+            // IntrWait / VBlankIntrWait — block until a matching IRQ fires.
+            // r0 = clear flag; r1 = wait bitmask. SWI 0x05 = IntrWait(1, 1).
+            let mask = if num == 0x05 { 1u16 } else { cpu.r[1] as u16 };
+            let clear = num == 0x05 || cpu.r[0] != 0;
+            bus.ime = true;
+            let bif_addr = 0x0300_7FF8u32;
+            // If not clearing pre-existing flags, return immediately on match.
+            if !clear {
+                let cur = bus.read16(bif_addr);
+                if cur & mask != 0 {
+                    bus.write16(bif_addr, cur & !mask);
+                    return true;
+                }
+            } else {
+                let cur = bus.read16(bif_addr);
+                bus.write16(bif_addr, cur & !mask);
+            }
+            // Spin: advance bus until a matching hardware IRQ fires. The CPU
+            // can't execute the user IRQ handler from inside HLE, so we just
+            // wait for the hardware bit and let the next cpu step deliver it.
+            for _ in 0..200_000u32 {
+                bus.halted = true;
+                bus.tick(64);
+                if (bus.ie & bus.if_ & mask) != 0 {
+                    break;
+                }
+            }
+            bus.halted = false;
+            true
+        }
         0x0D => {
             // GetBiosChecksum: returns the BIOS CRC. Standard BIOS = 0xBAAE187F.
             cpu.r[0] = 0xBAAE_187F;
@@ -688,11 +719,12 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             true
         }
         0x0C => {
-            // CpuFastSet: copy/fill 32 bytes (8 words) at a time, count rounded down to 8
+            // CpuFastSet: copy/fill 32 bytes (8 words) at a time. Count is
+            // rounded up to a multiple of 8 (real BIOS pads non-multiples).
             let mut src = cpu.r[0];
             let mut dst = cpu.r[1];
             let len_mode = cpu.r[2];
-            let count = ((len_mode & 0x1FFFFF) as u32) & !7;
+            let count = (((len_mode & 0x1FFFFF) as u32) + 7) & !7;
             let fill = len_mode & (1 << 24) != 0;
             if fill {
                 let v = bus.read32(src & !3);
