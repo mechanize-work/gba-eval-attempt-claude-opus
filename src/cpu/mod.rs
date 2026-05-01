@@ -261,14 +261,21 @@ impl Cpu {
         bus.outside_bios = exec_pc >= 0x4000;
 
         if bus.halted {
+            // Step in 8-cycle chunks so we wake within a few cycles of an IRQ
+            // rather than waiting up to 32 cycles for the tick batch to end.
+            // Limited to a 32-cycle ceiling so the outer step loop keeps moving.
             bus.run_dma();
-            let cycles = 32;
-            bus.tick(cycles);
-            bus.run_dma();
-            if (bus.ie & bus.if_) != 0 {
-                bus.halted = false;
+            let mut total = 0u32;
+            while total < 32 && bus.halted {
+                bus.tick(8);
+                total += 8;
+                bus.run_dma();
+                if (bus.ie & bus.if_) != 0 {
+                    bus.halted = false;
+                }
             }
-            return cycles;
+            // If still halted (no IRQ raised), return ceiling cycles.
+            return total.max(8);
         }
 
         if bus.run_dma() {
