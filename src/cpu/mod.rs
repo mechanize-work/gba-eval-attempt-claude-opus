@@ -227,7 +227,13 @@ impl Cpu {
         if self.flag(FLAG_I) { return; }
         self.irq_count += 1;
         let pc_offset = if self.thumb_mode() { 4 } else { 8 };
-        let exec_pc = self.r[15].wrapping_sub(pc_offset);
+        // If pipeline is invalid (just had a branch), r[15] holds the branch
+        // target unadjusted; otherwise it holds exec_pc + pc_offset.
+        let exec_pc = if self.pipeline_valid {
+            self.r[15].wrapping_sub(pc_offset)
+        } else {
+            self.r[15]
+        };
         let return_pc = exec_pc.wrapping_add(4);
         let cpsr_save = self.cpsr;
         self.switch_mode(MODE_IRQ);
@@ -254,10 +260,6 @@ impl Cpu {
 
         if bus.run_dma() {
             // DMA consumed cycles internally
-        }
-
-        if !self.pipeline_valid {
-            self.refill_pipeline(bus);
         }
 
         self.check_interrupt(bus);

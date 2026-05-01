@@ -72,7 +72,7 @@ fn op_b(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     }
     cpu.r[15] = pc.wrapping_add(offset as u32);
     cpu.flush_pipeline(bus);
-    2
+    3
 }
 
 fn op_bx(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
