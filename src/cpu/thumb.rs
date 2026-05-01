@@ -2,6 +2,53 @@ use crate::bus::Bus;
 use super::alu::{add_with_carry, set_nz, shift, sub_with_borrow};
 use super::{cond_passed, Cpu, FLAG_C, FLAG_T, FLAG_V, MODE_SVC};
 
+/// 256-entry sine table covering 0..2π, scaled by 0x4000 (14-bit fixed point).
+/// Used by BgAffineSet/ObjAffineSet HLE.
+static SIN_TABLE: [i16; 256] = [
+    0, 402, 804, 1205, 1606, 2006, 2404, 2801,
+    3196, 3590, 3981, 4370, 4756, 5139, 5520, 5897,
+    6270, 6639, 7005, 7366, 7723, 8076, 8423, 8765,
+    9102, 9434, 9760, 10080, 10394, 10702, 11003, 11297,
+    11585, 11866, 12140, 12406, 12665, 12916, 13160, 13395,
+    13623, 13842, 14053, 14256, 14449, 14635, 14811, 14978,
+    15137, 15286, 15426, 15557, 15679, 15791, 15893, 15986,
+    16069, 16143, 16207, 16261, 16305, 16340, 16364, 16379,
+    16384, 16379, 16364, 16340, 16305, 16261, 16207, 16143,
+    16069, 15986, 15893, 15791, 15679, 15557, 15426, 15286,
+    15137, 14978, 14811, 14635, 14449, 14256, 14053, 13842,
+    13623, 13395, 13160, 12916, 12665, 12406, 12140, 11866,
+    11585, 11297, 11003, 10702, 10394, 10080, 9760, 9434,
+    9102, 8765, 8423, 8076, 7723, 7366, 7005, 6639,
+    6270, 5897, 5520, 5139, 4756, 4370, 3981, 3590,
+    3196, 2801, 2404, 2006, 1606, 1205, 804, 402,
+    0, -402, -804, -1205, -1606, -2006, -2404, -2801,
+    -3196, -3590, -3981, -4370, -4756, -5139, -5520, -5897,
+    -6270, -6639, -7005, -7366, -7723, -8076, -8423, -8765,
+    -9102, -9434, -9760, -10080, -10394, -10702, -11003, -11297,
+    -11585, -11866, -12140, -12406, -12665, -12916, -13160, -13395,
+    -13623, -13842, -14053, -14256, -14449, -14635, -14811, -14978,
+    -15137, -15286, -15426, -15557, -15679, -15791, -15893, -15986,
+    -16069, -16143, -16207, -16261, -16305, -16340, -16364, -16379,
+    -16384, -16379, -16364, -16340, -16305, -16261, -16207, -16143,
+    -16069, -15986, -15893, -15791, -15679, -15557, -15426, -15286,
+    -15137, -14978, -14811, -14635, -14449, -14256, -14053, -13842,
+    -13623, -13395, -13160, -12916, -12665, -12406, -12140, -11866,
+    -11585, -11297, -11003, -10702, -10394, -10080, -9760, -9434,
+    -9102, -8765, -8423, -8076, -7723, -7366, -7005, -6639,
+    -6270, -5897, -5520, -5139, -4756, -4370, -3981, -3590,
+    -3196, -2801, -2404, -2006, -1606, -1205, -804, -402,
+];
+
+#[inline]
+fn sin14(theta: u8) -> i32 {
+    SIN_TABLE[theta as usize] as i32
+}
+
+#[inline]
+fn cos14(theta: u8) -> i32 {
+    SIN_TABLE[theta.wrapping_add(0x40) as usize] as i32
+}
+
 pub fn execute(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
     match (op >> 13) & 0x7 {
         0b000 => fmt1_2(cpu, op),
@@ -670,6 +717,134 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             cpu.r[0] = 0xBAAE_187F;
             true
         }
+        0x0E => {
+            // BgAffineSet: r0 = src ptr, r1 = dst ptr, r2 = count.
+            // src struct (20 bytes): cx s32, cy s32, dx s16, dy s16, sx s16,
+            // sy s16, alpha u16, pad u16.
+            // dst struct (16 bytes): pa s16, pb s16, pc s16, pd s16,
+            // sx_out s32, sy_out s32.
+            let mut src = cpu.r[0];
+            let mut dst = cpu.r[1];
+            let count = cpu.r[2];
+            for _ in 0..count {
+                let cx = bus.read32(src) as i32;
+                let cy = bus.read32(src.wrapping_add(4)) as i32;
+                let dx = bus.read16(src.wrapping_add(8)) as i16 as i32;
+                let dy = bus.read16(src.wrapping_add(10)) as i16 as i32;
+                let sx = bus.read16(src.wrapping_add(12)) as i16 as i32;
+                let sy = bus.read16(src.wrapping_add(14)) as i16 as i32;
+                let alpha = (bus.read16(src.wrapping_add(16)) >> 8) as u8;
+                let cos_a = cos14(alpha);
+                let sin_a = sin14(alpha);
+                let pa = ((cos_a * sx) >> 14) as i16;
+                let pb = ((-sin_a * sx) >> 14) as i16;
+                let pc = ((sin_a * sy) >> 14) as i16;
+                let pd = ((cos_a * sy) >> 14) as i16;
+                let sx_out = cx - (pa as i32 * dx + pb as i32 * dy);
+                let sy_out = cy - (pc as i32 * dx + pd as i32 * dy);
+                bus.write16(dst, pa as u16);
+                bus.write16(dst.wrapping_add(2), pb as u16);
+                bus.write16(dst.wrapping_add(4), pc as u16);
+                bus.write16(dst.wrapping_add(6), pd as u16);
+                bus.write32(dst.wrapping_add(8), sx_out as u32);
+                bus.write32(dst.wrapping_add(12), sy_out as u32);
+                src = src.wrapping_add(20);
+                dst = dst.wrapping_add(16);
+            }
+            true
+        }
+        0x0F => {
+            // ObjAffineSet: r0 = src ptr, r1 = dst ptr, r2 = count, r3 = stride.
+            // src struct (8 bytes): sx s16, sy s16, alpha u16, pad u16.
+            // dst entries are pa, pb, pc, pd at stride bytes apart (2 for OAM
+            // matrix layout, 8 for linear).
+            let mut src = cpu.r[0];
+            let mut dst = cpu.r[1];
+            let count = cpu.r[2];
+            let stride = cpu.r[3];
+            for _ in 0..count {
+                let sx = bus.read16(src) as i16 as i32;
+                let sy = bus.read16(src.wrapping_add(2)) as i16 as i32;
+                let alpha = (bus.read16(src.wrapping_add(4)) >> 8) as u8;
+                let cos_a = cos14(alpha);
+                let sin_a = sin14(alpha);
+                let pa = ((cos_a * sx) >> 14) as i16;
+                let pb = ((-sin_a * sx) >> 14) as i16;
+                let pc = ((sin_a * sy) >> 14) as i16;
+                let pd = ((cos_a * sy) >> 14) as i16;
+                bus.write16(dst, pa as u16);
+                bus.write16(dst.wrapping_add(stride), pb as u16);
+                bus.write16(dst.wrapping_add(stride * 2), pc as u16);
+                bus.write16(dst.wrapping_add(stride * 3), pd as u16);
+                src = src.wrapping_add(8);
+                dst = dst.wrapping_add(stride * 4);
+            }
+            true
+        }
+        0x09 => {
+            // ArcTan: r0 = arctan(r0). Input is signed Q14 (1+1+14 fixed).
+            // Output is signed Q14, range ±π/2 mapped to ±0x4000.
+            // Polynomial approximation matching real BIOS behavior.
+            let x = cpu.r[0] as i32 as i16 as i32;
+            let a = -((x * x) >> 14);
+            let mut b: i32 = 0xA9;
+            b = ((b * a) >> 14) + 0x390;
+            b = ((b * a) >> 14) + 0x91C;
+            b = ((b * a) >> 14) + 0xFB6;
+            b = ((b * a) >> 14) + 0x16AA;
+            b = ((b * a) >> 14) + 0x2081;
+            b = ((b * a) >> 14) + 0x3651;
+            b = ((b * a) >> 14) + 0xA2F9;
+            let result = (x * b) >> 16;
+            cpu.r[0] = (result as i16) as u32;
+            true
+        }
+        0x0A => {
+            // ArcTan2: r0 = atan2(r1, r0). Returns 16-bit value mapping 0..2π
+            // to 0..0xFFFF.
+            let x = cpu.r[0] as i32 as i16 as i32;
+            let y = cpu.r[1] as i32 as i16 as i32;
+            let result: u32 = if y == 0 {
+                if x < 0 { 0x8000 } else { 0 }
+            } else if x == 0 {
+                if y < 0 { 0xC000 } else { 0x4000 }
+            } else {
+                // Compute helper arctan within ArcTan semantics
+                let arctan = |val: i32| -> i32 {
+                    let a = -((val * val) >> 14);
+                    let mut b: i32 = 0xA9;
+                    b = ((b * a) >> 14) + 0x390;
+                    b = ((b * a) >> 14) + 0x91C;
+                    b = ((b * a) >> 14) + 0xFB6;
+                    b = ((b * a) >> 14) + 0x16AA;
+                    b = ((b * a) >> 14) + 0x2081;
+                    b = ((b * a) >> 14) + 0x3651;
+                    b = ((b * a) >> 14) + 0xA2F9;
+                    (val * b) >> 16
+                };
+                if x.abs() > y.abs() {
+                    let q = (y << 14) / x;
+                    let at = arctan(q) & 0xFFFF;
+                    if x < 0 {
+                        (0x8000 + at as u32) & 0xFFFF
+                    } else if y < 0 {
+                        (0x10000 + at as u32) & 0xFFFF
+                    } else {
+                        at as u32
+                    }
+                } else {
+                    let q = (x << 14) / y;
+                    let at = arctan(q) & 0xFFFF;
+                    if y < 0 {
+                        (0xC000_i32 - at) as u32 & 0xFFFF
+                    } else {
+                        (0x4000 - at) as u32 & 0xFFFF
+                    }
+                }
+            };
+            cpu.r[0] = result;
+            true
+        }
         0x08 => {
             // Sqrt: r0 = isqrt(r0) (Newton's method for integer sqrt)
             let n = cpu.r[0] as u64;
@@ -942,6 +1117,59 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             // Flush remaining halfword if needed
             if halfword_dst && hbuf_count > 0 {
                 bus.write16(dp.wrapping_sub(1) & !1, hbuf);
+            }
+            true
+        }
+        0x16 | 0x17 => {
+            // Diff8bitUnFilterWRAM (0x16) / Diff8bitUnFilterVRAM (0x17).
+            // r0 = src, r1 = dst. Header u32: bit 0-3 = data type (1=8bit),
+            // bit 8-31 = decompressed size in bytes.
+            let src = cpu.r[0];
+            let dst = cpu.r[1];
+            let header = bus.read32(src & !3);
+            let dec_size = header >> 8;
+            let mut prev: u8 = 0;
+            // SWI 0x17 destination is VRAM; byte writes there are halfword
+            // duplicated, so we buffer pairs into halfwords.
+            let halfword_dst = num == 0x17;
+            let mut hbuf: u16 = 0;
+            let mut hbuf_count: u32 = 0;
+            for i in 0..dec_size {
+                let b = bus.read8(src.wrapping_add(4 + i));
+                let cur = if i == 0 { b } else { prev.wrapping_add(b) };
+                prev = cur;
+                if halfword_dst {
+                    hbuf |= (cur as u16) << (hbuf_count * 8);
+                    hbuf_count += 1;
+                    if hbuf_count == 2 {
+                        bus.write16(dst.wrapping_add(i & !1) & !1, hbuf);
+                        hbuf = 0;
+                        hbuf_count = 0;
+                    }
+                } else {
+                    bus.write8(dst.wrapping_add(i), cur);
+                }
+            }
+            if halfword_dst && hbuf_count > 0 {
+                let off = (dec_size - 1) & !1;
+                bus.write16(dst.wrapping_add(off) & !1, hbuf);
+            }
+            true
+        }
+        0x18 => {
+            // Diff16bitUnFilter. r0 = src, r1 = dst. Header u32: bit 0-3 =
+            // data type (2=16bit), bit 8-31 = decompressed size in bytes.
+            let src = cpu.r[0];
+            let dst = cpu.r[1];
+            let header = bus.read32(src & !3);
+            let dec_size = header >> 8;
+            let mut prev: u16 = 0;
+            let count_h = dec_size / 2;
+            for i in 0..count_h {
+                let b = bus.read16((src.wrapping_add(4 + i * 2)) & !1);
+                let cur = if i == 0 { b } else { prev.wrapping_add(b) };
+                prev = cur;
+                bus.write16(dst.wrapping_add(i * 2) & !1, cur);
             }
             true
         }
