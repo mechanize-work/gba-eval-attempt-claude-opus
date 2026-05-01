@@ -576,10 +576,11 @@ impl Ppu {
             let cx = bw / 2;
             let cy = bh / 2;
             let sprite_iy_raw = line - yy;
-            // Apply Y mosaic in screen-space within the sprite.
+            // OBJ mosaic operates in sprite-local coordinates (matching the
+            // X-axis mosaic), so each sprite has its own mosaic grid anchored
+            // at its top-left.
             let sprite_iy = if obj_mosaic {
-                let abs_y = line / m_y * m_y - yy;
-                abs_y.max(0).min(bh - 1)
+                (sprite_iy_raw / m_y) * m_y
             } else {
                 sprite_iy_raw
             };
@@ -712,7 +713,7 @@ impl Ppu {
             let bldcnt = self.bldcnt;
             let mode = (bldcnt >> 6) & 3;
             let final_color = if effects_allowed && (mode != 0 || (top_layer == 4 && self.line_obj[x].semi_transparent)) {
-                self.apply_blend(x, top_layer, top_color, mode)
+                self.apply_blend(x, top_layer, top_color, mode, mask_in)
             } else {
                 top_color
             };
@@ -744,7 +745,7 @@ impl Ppu {
         x >= x1 && x < x2 && y >= y1 && y < y2
     }
 
-    fn apply_blend(&self, x: usize, top_layer: u8, top_color: u16, mode: u16) -> u16 {
+    fn apply_blend(&self, x: usize, top_layer: u8, top_color: u16, mode: u16, mask_in: u8) -> u16 {
         let bldcnt = self.bldcnt;
         let top_target = (bldcnt & 0x3F) as u8;
         let bot_target = ((bldcnt >> 8) & 0x3F) as u8;
@@ -758,11 +759,12 @@ impl Ppu {
         let top_is_first = (layer_bit(top_layer) & top_target) != 0;
 
         // Find layer just below top — walk priorities OBJ-first then BG0..3 at each prio.
+        // Layers hidden by the active window (mask_in) don't participate.
         let mut second_layer = 5u8;
         let mut second_color = u16::from_le_bytes([self.palette[0], self.palette[1]]);
         let mut found_top = false;
         'outer: for prio in 0..4u8 {
-            if self.line_obj[x].valid && self.line_obj[x].priority == prio {
+            if mask_in & 0x10 != 0 && self.line_obj[x].valid && self.line_obj[x].priority == prio {
                 if !found_top && top_layer == 4 {
                     found_top = true;
                 } else if found_top {
@@ -771,6 +773,7 @@ impl Ppu {
                 }
             }
             for bg in 0..4 {
+                if mask_in & (1 << bg) == 0 { continue; }
                 if self.line_bg[bg][x].valid && self.line_bg[bg][x].priority == prio {
                     if !found_top && top_layer == bg as u8 {
                         found_top = true;

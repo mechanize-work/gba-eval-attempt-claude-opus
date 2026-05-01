@@ -283,9 +283,9 @@ impl Cpu {
             return total.max(4);
         }
 
-        if bus.run_dma() {
-            // DMA consumed cycles internally
-        }
+        // DMA preempts the CPU; if any channel is active, run it (it ticks
+        // bus cycles internally) before checking IRQ for this step.
+        bus.run_dma();
 
         self.check_interrupt(bus);
 
