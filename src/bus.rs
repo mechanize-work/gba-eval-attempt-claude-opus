@@ -65,6 +65,13 @@ pub struct Bus {
     /// Pre-decoded prefetched rom buffer (gamepak prefetch).
     pub prefetch_active: bool,
 
+    /// Last value fetched from BIOS code. Real hardware blocks BIOS reads
+    /// from outside BIOS code; the bus returns the last prefetched word.
+    pub last_bios_fetch: u32,
+    /// True when CPU is executing outside BIOS region; in that state, BIOS
+    /// reads should return last_bios_fetch instead of actual BIOS contents.
+    pub outside_bios: bool,
+
     pub write_count_by_region: [u64; 16],
 }
 
@@ -93,6 +100,8 @@ impl Bus {
             cycle_remainder: 0,
             cycles: 0,
             prefetch_active: false,
+            last_bios_fetch: 0xE129F000,
+            outside_bios: false,
             write_count_by_region: [0; 16],
         }
     }
@@ -218,7 +227,13 @@ impl Bus {
         match region {
             0x0 | 0x1 => {
                 if (addr as usize) < self.bios.len() {
-                    u32::from_le_bytes(self.bios[addr as usize..addr as usize + 4].try_into().unwrap())
+                    if self.outside_bios {
+                        self.last_bios_fetch
+                    } else {
+                        let v = u32::from_le_bytes(self.bios[addr as usize..addr as usize + 4].try_into().unwrap());
+                        self.last_bios_fetch = v;
+                        v
+                    }
                 } else {
                     self.open_bus
                 }

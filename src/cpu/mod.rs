@@ -247,6 +247,16 @@ impl Cpu {
 
     /// Step one instruction. Returns approximate cycle count.
     pub fn step(&mut self, bus: &mut Bus) -> u32 {
+        // Track whether the CPU is currently executing outside BIOS so the
+        // bus can return open-bus for BIOS reads from non-BIOS code.
+        let pc_offset = if self.thumb_mode() { 4 } else { 8 };
+        let exec_pc = if self.pipeline_valid {
+            self.r[15].wrapping_sub(pc_offset)
+        } else {
+            self.r[15]
+        };
+        bus.outside_bios = exec_pc >= 0x4000;
+
         if bus.halted {
             bus.run_dma();
             let cycles = 32;
