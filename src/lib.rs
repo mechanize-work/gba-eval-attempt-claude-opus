@@ -30,7 +30,7 @@ impl State {
             rom: vec![0u8; ROM_BUFFER_SIZE],
             gba: None,
             framebuffer: Box::new([0xFF000000u32; 240 * 160]),
-            audio: Vec::with_capacity(32768),
+            audio: Vec::with_capacity(8192),
         }
     }
 }

@@ -245,7 +245,9 @@ impl Cpu {
     /// Step one instruction. Returns approximate cycle count.
     pub fn step(&mut self, bus: &mut Bus) -> u32 {
         if bus.halted {
-            // While halted, advance time until an interrupt is pending
+            // While halted, run any pending DMAs (DMA runs independent of CPU)
+            bus.run_dma();
+            // Advance time
             let cycles = 8;
             bus.tick(cycles);
             if (bus.ie & bus.if_) != 0 {
@@ -254,12 +256,10 @@ impl Cpu {
             return cycles;
         }
 
-        // Run any pending DMA before each instruction
         if bus.run_dma() {
             // DMA consumed cycles internally
         }
 
-        // Check for interrupts
         self.check_interrupt(bus);
 
         if !self.pipeline_valid {

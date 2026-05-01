@@ -462,7 +462,7 @@ fn op_ldr_str(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         } else if w {
             cpu.r[rn] = addr;
         }
-        cycles = 2;
+        return 2;
     }
     cycles
 }

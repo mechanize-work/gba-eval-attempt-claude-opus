@@ -1,4 +1,4 @@
-use super::{Cpu, FLAG_C, FLAG_N, FLAG_V, FLAG_Z};
+use super::{Cpu, FLAG_N, FLAG_Z};
 
 pub fn set_nz(cpu: &mut Cpu, v: u32) {
     cpu.set_flag(FLAG_N, v & 0x8000_0000 != 0);

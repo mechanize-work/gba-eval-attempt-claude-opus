@@ -205,6 +205,10 @@ impl Bus {
         let a = addr & !3;
         let v = self.read32_inner(a);
         self.open_bus = v;
+        // Track region 5 reads
+        if Self::region(a) == 5 {
+            self.write_count_by_region[8] = self.write_count_by_region[8].wrapping_add(1);
+        }
         v
     }
 
