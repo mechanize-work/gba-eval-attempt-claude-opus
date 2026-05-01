@@ -256,6 +256,10 @@ impl Cpu {
             // DMA consumed cycles internally
         }
 
+        if !self.pipeline_valid {
+            self.refill_pipeline(bus);
+        }
+
         self.check_interrupt(bus);
 
         if !self.pipeline_valid {
