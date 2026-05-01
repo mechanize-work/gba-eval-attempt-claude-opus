@@ -662,7 +662,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             // GAMEPAK IRQ occurs (we approximate via the standard halt-wake).
             bus.stopped = true;
             bus.halted = true;
-            bus.tick(40);
+            bus.tick(20);
             true
         }
         0x27 => {
@@ -675,11 +675,13 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             if val & 0x80 != 0 {
                 bus.stopped = true;
             }
-            bus.tick(40);
+            bus.tick(20);
             true
         }
         0x06 => {
-            // Div: r0 = r0 / r1, r1 = r0 % r1, r3 = abs(quotient)
+            // Div: r0 = r0 / r1, r1 = r0 % r1, r3 = abs(quotient).
+            // Real BIOS Div is ~200-300 cycles; approximate ~120 to avoid HLE
+            // running effectively free relative to real hardware.
             let n = cpu.r[0] as i32;
             let d = cpu.r[1] as i32;
             if d == 0 { return false; } // BIOS does some special handling — fall through
@@ -688,6 +690,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             cpu.r[0] = q as u32;
             cpu.r[1] = r as u32;
             cpu.r[3] = (q.wrapping_abs()) as u32;
+            bus.tick(120);
             true
         }
         0x07 => {
@@ -700,6 +703,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             cpu.r[0] = q as u32;
             cpu.r[1] = r as u32;
             cpu.r[3] = (q.wrapping_abs()) as u32;
+            bus.tick(120);
             true
         }
         0x04 | 0x05 => {
@@ -776,6 +780,9 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 src = src.wrapping_add(20);
                 dst = dst.wrapping_add(16);
             }
+            // ~150 cycles per matrix in real BIOS (mostly the sin/cos lookup
+            // and matrix multiply).
+            bus.tick(count * 150);
             true
         }
         0x0F => {
@@ -804,6 +811,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 src = src.wrapping_add(8);
                 dst = dst.wrapping_add(stride * 4);
             }
+            // ~50 cycles per matrix in real BIOS.
+            bus.tick(count * 50);
             true
         }
         0x09 => {
@@ -822,6 +831,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             b = ((b * a) >> 14) + 0xA2F9;
             let result = (x * b) >> 16;
             cpu.r[0] = (result as i16) as u32;
+            bus.tick(80);
             true
         }
         0x0A => {
@@ -868,10 +878,12 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 }
             };
             cpu.r[0] = result;
+            bus.tick(150);
             true
         }
         0x08 => {
-            // Sqrt: r0 = isqrt(r0) (Newton's method for integer sqrt)
+            // Sqrt: r0 = isqrt(r0) (Newton's method for integer sqrt).
+            // Real BIOS Sqrt is ~50 cycles for typical inputs.
             let n = cpu.r[0] as u64;
             if n == 0 {
                 cpu.r[0] = 0;
@@ -884,6 +896,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 }
                 cpu.r[0] = x as u32;
             }
+            bus.tick(50);
             true
         }
         0x0B => {
@@ -1000,6 +1013,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             if buffer_bits > 0 {
                 bus.write32(dp & !3, buffer);
             }
+            // BitUnPack: ~10 cycles per source byte (scaling).
+            bus.tick(source_size * 10);
             true
         }
         0x14 | 0x15 => {
@@ -1065,6 +1080,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             if halfword_dst && hbuf_count > 0 {
                 bus.write16(dp.wrapping_sub(1) & !1, hbuf);
             }
+            // RLUnComp: ~5 cycles per output byte.
+            bus.tick(dec_size * 5);
             true
         }
         0x11 | 0x12 => {
@@ -1151,6 +1168,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             if halfword_dst && hbuf_count > 0 {
                 bus.write16(dp.wrapping_sub(1) & !1, hbuf);
             }
+            // LZ77UnComp: ~12 cycles per output byte.
+            bus.tick(dec_size * 12);
             true
         }
         0x13 => {
@@ -1234,6 +1253,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             if chunks_in_word > 0 && written < dec_size {
                 bus.write32(dst.wrapping_add(written) & !3, out_word);
             }
+            // HuffUnComp: ~10 cycles per output byte.
+            bus.tick(dec_size * 10);
             true
         }
         0x16 | 0x17 => {
@@ -1270,6 +1291,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 let off = (dec_size - 1) & !1;
                 bus.write16(dst.wrapping_add(off) & !1, hbuf);
             }
+            // Diff8bitUnFilter: ~3 cycles per byte.
+            bus.tick(dec_size * 3);
             true
         }
         0x18 => {
@@ -1287,6 +1310,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 prev = cur;
                 bus.write16(dst.wrapping_add(i * 2) & !1, cur);
             }
+            // Diff16bitUnFilter: ~3 cycles per halfword.
+            bus.tick(count_h * 3);
             true
         }
         _ => false,
