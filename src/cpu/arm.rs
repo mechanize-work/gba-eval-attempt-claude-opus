@@ -176,8 +176,11 @@ fn op_data_processing(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         let amount;
         if by_reg {
             let rs = ((op >> 8) & 0xF) as usize;
-            amount = cpu.r[rs] & 0xFF;
-            // PC is 12 ahead when shift by reg
+            // In shift-by-register form, all R15 reads see PC+12 (the prefetch
+            // step inserts an extra 4 ahead of the normal exec_pc+8).
+            let mut rs_val = cpu.r[rs];
+            if rs == 15 { rs_val = rs_val.wrapping_add(4); }
+            amount = rs_val & 0xFF;
             if rm == 15 { rm_val = rm_val.wrapping_add(4); }
             cycles += 1;
         } else {

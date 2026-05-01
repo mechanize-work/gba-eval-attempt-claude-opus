@@ -531,7 +531,13 @@ impl Bus {
                 }
             }
 
-            0x200 => self.ie = val & 0x3FFF,
+            0x200 => {
+                self.ie = val & 0x3FFF;
+                // Newly enabled bits may match pending IF — wake from halt.
+                if self.ie & self.if_ != 0 {
+                    self.halted = false;
+                }
+            }
             0x202 => self.if_ &= !val,
             0x204 => self.waitcnt = val & 0x7FFF,
             0x208 => self.ime = (val & 1) != 0,
