@@ -642,10 +642,13 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             cpu.r13_usr = 0x03007F00;
             cpu.r[13] = cpu.r13_usr;
             cpu.r[15] = if mode == 0 { 0x08000000 } else { 0x02000000 };
-            // Disable interrupts at boot
+            // Disable interrupts at boot; ensure halt/stop state is cleared
+            // so the new boot cycle isn't immediately suspended by leftovers.
             bus.ime = false;
             bus.ie = 0;
             bus.if_ = 0;
+            bus.halted = false;
+            bus.stopped = false;
             // Real BIOS sets POSTFLG to 1 after the boot sequence runs, so
             // cart code can distinguish a SoftReset (POSTFLG=1) from a cold
             // power-on (POSTFLG=0).
