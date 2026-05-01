@@ -538,6 +538,11 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
 
     let mut first = true;
     let mut cycles = 2;
+    let region_wait = match (start_addr >> 24) & 0xF {
+        0x2 => 2, // EWRAM word access wait
+        0x8..=0xD => 1, // ROM
+        _ => 0,
+    };
     if !empty {
         for i in 0..16 {
             if list & (1 << i) == 0 { continue; }
@@ -565,7 +570,7 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
                 bus.write32(addr & !3, v);
             }
             addr = addr.wrapping_add(4);
-            cycles += 1;
+            cycles += 1 + region_wait;
             first = false;
         }
     } else {
