@@ -588,6 +588,30 @@ fn fmt17(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
 
 /// High-level emulation of selected BIOS SWI calls. Returns true if handled
 /// (and the SWI should not be dispatched to BIOS).
+/// Wait for an IRQ matching `mask` to fire, then dispatch it synchronously so
+/// the user IRQ handler runs DURING the halt (matching real BIOS). Used by
+/// Halt/Stop/CustomHalt/IntrWait HLEs. r[15] is advanced past the SWI before
+/// `check_interrupt` so the IRQ's return_pc points to the instruction after
+/// the SWI rather than the SWI itself.
+fn halt_spin_and_dispatch(cpu: &mut Cpu, bus: &mut Bus, mask: u16) {
+    // Re-set halted=true each iteration so non-matching IRQs (e.g., timer
+    // during a VBlankIntrWait) don't prematurely break the wait.
+    for _ in 0..3_200_000u32 {
+        bus.halted = true;
+        bus.run_dma();
+        bus.tick(4);
+        if (bus.ie & bus.if_ & mask) != 0 {
+            break;
+        }
+    }
+    bus.halted = false;
+    if (bus.ie & bus.if_) != 0 && bus.ime && !cpu.flag(super::FLAG_I) {
+        let pc_advance = if cpu.thumb_mode() { 2 } else { 4 };
+        cpu.r[15] = cpu.r[15].wrapping_add(pc_advance);
+        cpu.check_interrupt(bus);
+    }
+}
+
 pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
     match num {
         0x00 => {
@@ -655,23 +679,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             // STRB to HALTCNT, return).
             bus.halted = true;
             bus.tick(30);
-            // Wait for IRQ inside HLE so user IRQ handler runs DURING Halt
-            // (matching real BIOS), then dispatch synchronously.
-            for _ in 0..3_200_000u32 {
-                if !bus.halted { break; }
-                bus.run_dma();
-                bus.tick(4);
-                if (bus.ie & bus.if_) != 0 {
-                    bus.halted = false;
-                    break;
-                }
-            }
-            bus.halted = false;
-            if (bus.ie & bus.if_) != 0 && bus.ime && !cpu.flag(super::FLAG_I) {
-                let pc_advance = if cpu.thumb_mode() { 2 } else { 4 };
-                cpu.r[15] = cpu.r[15].wrapping_add(pc_advance);
-                cpu.check_interrupt(bus);
-            }
+            halt_spin_and_dispatch(cpu, bus, 0xFFFF);
             true
         }
         0x03 => {
@@ -680,21 +688,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             bus.stopped = true;
             bus.halted = true;
             bus.tick(30);
-            for _ in 0..3_200_000u32 {
-                if !bus.halted { break; }
-                bus.run_dma();
-                bus.tick(4);
-                if (bus.ie & bus.if_) != 0 {
-                    bus.halted = false;
-                    break;
-                }
-            }
-            bus.halted = false;
-            if (bus.ie & bus.if_) != 0 && bus.ime && !cpu.flag(super::FLAG_I) {
-                let pc_advance = if cpu.thumb_mode() { 2 } else { 4 };
-                cpu.r[15] = cpu.r[15].wrapping_add(pc_advance);
-                cpu.check_interrupt(bus);
-            }
+            halt_spin_and_dispatch(cpu, bus, 0xFFFF);
             true
         }
         0x27 => {
@@ -708,21 +702,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 bus.stopped = true;
             }
             bus.tick(30);
-            for _ in 0..3_200_000u32 {
-                if !bus.halted { break; }
-                bus.run_dma();
-                bus.tick(4);
-                if (bus.ie & bus.if_) != 0 {
-                    bus.halted = false;
-                    break;
-                }
-            }
-            bus.halted = false;
-            if (bus.ie & bus.if_) != 0 && bus.ime && !cpu.flag(super::FLAG_I) {
-                let pc_advance = if cpu.thumb_mode() { 2 } else { 4 };
-                cpu.r[15] = cpu.r[15].wrapping_add(pc_advance);
-                cpu.check_interrupt(bus);
-            }
+            halt_spin_and_dispatch(cpu, bus, 0xFFFF);
             true
         }
         0x06 => {
@@ -773,26 +753,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 let cur = bus.read16(bif_addr);
                 bus.write16(bif_addr, cur & !mask);
             }
-            // Spin: advance bus until a matching hardware IRQ fires.
-            // Tick in 4-cycle chunks for fine IRQ wake granularity.
-            for _ in 0..3_200_000u32 {
-                bus.halted = true;
-                bus.tick(4);
-                if (bus.ie & bus.if_ & mask) != 0 {
-                    break;
-                }
-            }
-            bus.halted = false;
-            // Dispatch the IRQ synchronously so the BIOS IRQ handler (and
-            // user-installed handler) run before SWI returns to user code,
-            // matching real BIOS behavior. Advance r[15] past the SWI first
-            // so the IRQ's return_pc points to the instruction after the SWI,
-            // not the SWI itself (which would re-execute it).
-            if (bus.ie & bus.if_) != 0 && bus.ime && !cpu.flag(super::FLAG_I) {
-                let pc_advance = if cpu.thumb_mode() { 2 } else { 4 };
-                cpu.r[15] = cpu.r[15].wrapping_add(pc_advance);
-                cpu.check_interrupt(bus);
-            }
+            bus.halted = true;
+            halt_spin_and_dispatch(cpu, bus, mask);
             true
         }
         0x0D => {
