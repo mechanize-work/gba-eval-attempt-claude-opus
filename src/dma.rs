@@ -39,9 +39,9 @@ impl DmaController {
     }
 
     pub fn read16(&self, addr: u32) -> u16 {
-        let ch = ((addr - 0x4000_00B0) / 12) as usize;
+        let ch = ((addr - 0x0400_00B0) / 12) as usize;
         if ch >= 4 { return 0; }
-        let off = (addr - 0x4000_00B0) - (ch as u32) * 12;
+        let off = (addr - 0x0400_00B0) - (ch as u32) * 12;
         let c = &self.ch[ch];
         match off {
             0x8 => 0, // CNT_L (write-only)
@@ -51,9 +51,12 @@ impl DmaController {
     }
 
     pub fn write16(&mut self, addr: u32, val: u16) {
-        let ch_idx = ((addr - 0x4000_00B0) / 12) as usize;
+        let ch_idx = ((addr - 0x0400_00B0) / 12) as usize;
+        if std::env::var("TRACE_DMA").is_ok() {
+            eprintln!("[DMA_W] addr={:08x} val={:04x} ch_idx={}", addr, val, ch_idx);
+        }
         if ch_idx >= 4 { return; }
-        let off = (addr - 0x4000_00B0) - (ch_idx as u32) * 12;
+        let off = (addr - 0x0400_00B0) - (ch_idx as u32) * 12;
         let c = &mut self.ch[ch_idx];
         match off {
             0x0 => c.sad = (c.sad & 0xFFFF_0000) | val as u32,
@@ -155,6 +158,10 @@ pub fn dma_step(_bus: &mut Bus) -> bool {
         }
         let ch = match chosen { Some(c) => c, None => return false };
         let c = _bus.dma.ch[ch];
+        if std::env::var("TRACE_DMA").is_ok() {
+            eprintln!("[DMA{}] sad={:08x} dad={:08x} cnt_h={:04x} count={}",
+                ch, c.sad, c.dad, c.cnt_h, c.count);
+        }
         let word = c.cnt_h & 0x0400 != 0;
         let dst_inc = match (c.cnt_h >> 5) & 3 {
             0 => if word { 4i32 } else { 2 },

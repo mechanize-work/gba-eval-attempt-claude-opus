@@ -397,6 +397,17 @@ impl Bus {
 
     pub fn read_io16(&mut self, addr: u32) -> u16 {
         let a = addr & 0xFFFFFE;
+        let local = a & 0x00FF_FFFE;
+        // Internal Memory Control at 0x04000800-0x04000803.
+        if local == 0x800 {
+            return self.internal_memory_control as u16;
+        }
+        if local == 0x802 {
+            return (self.internal_memory_control >> 16) as u16;
+        }
+        if local >= 0x400 {
+            return self.open_bus as u16;
+        }
         let off = (a & 0x3FE) as usize;
         match a & 0x3FF {
             0x000 => self.ppu.dispcnt,
@@ -411,13 +422,13 @@ impl Bus {
             0x054 => self.ppu.bldy,
 
             // Sound
-            0x060..=0x0AE => self.apu.read16(a as u32),
+            0x060..=0x0AE => self.apu.read16(0x0400_0000 | (a as u32 & 0x3FF)),
 
             // DMA
-            0x0B0..=0x0DF => self.dma.read16(a as u32),
+            0x0B0..=0x0DF => self.dma.read16(0x0400_0000 | (a as u32 & 0x3FF)),
 
             // Timers
-            0x100..=0x10F => self.timers.read16(a as u32),
+            0x100..=0x10F => self.timers.read16(0x0400_0000 | (a as u32 & 0x3FF)),
 
             // Keypad
             0x130 => self.keypad.keyinput(),
@@ -468,6 +479,25 @@ impl Bus {
 
     pub fn write_io16(&mut self, addr: u32, val: u16) {
         let a = addr & 0xFFFFFE;
+        if std::env::var("TRACE_IO").is_ok() {
+            eprintln!("[IO_W] addr={:08x} val={:04x}", a, val);
+        }
+        let local = a & 0x00FF_FFFE; // strip region high bits
+        // Internal Memory Control at 0x04000800-0x04000803 is outside the
+        // 0x3FF dispatch window — handle it separately so it doesn't fold
+        // onto DISPCNT (0x000).
+        if local == 0x800 || local == 0x802 {
+            self.internal_memory_control = if local == 0x800 {
+                (self.internal_memory_control & 0xFFFF_0000) | val as u32
+            } else {
+                (self.internal_memory_control & 0x0000_FFFF) | ((val as u32) << 16)
+            };
+            return;
+        }
+        // Outside the 0x4000000-0x40003FF IO window, ignore the write.
+        if local >= 0x400 {
+            return;
+        }
         match a & 0x3FF {
             0x000 => self.ppu.write_dispcnt(val),
             0x002 => self.ppu.green_swap = val,
@@ -475,11 +505,11 @@ impl Bus {
             0x006 => {} // VCOUNT read-only
             0x008..=0x05F => self.ppu.write_io16(a as u32, val),
 
-            0x060..=0x0AE => self.apu.write16(a as u32, val),
+            0x060..=0x0AE => self.apu.write16(0x0400_0000 | (a as u32 & 0x3FF), val),
 
-            0x0B0..=0x0DF => self.dma.write16(a as u32, val),
+            0x0B0..=0x0DF => self.dma.write16(0x0400_0000 | (a as u32 & 0x3FF), val),
 
-            0x100..=0x10F => self.timers.write16(a as u32, val),
+            0x100..=0x10F => self.timers.write16(0x0400_0000 | (a as u32 & 0x3FF), val),
 
             0x130 => {} // KEYINPUT read-only
             0x132 => {

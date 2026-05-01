@@ -23,9 +23,9 @@ impl Timers {
     }
 
     pub fn read16(&self, addr: u32) -> u16 {
-        let idx = ((addr - 0x4000_0100) / 4) as usize;
+        let idx = ((addr - 0x0400_0100) / 4) as usize;
         if idx >= 4 { return 0; }
-        let off = (addr - 0x4000_0100) - (idx as u32) * 4;
+        let off = (addr - 0x0400_0100) - (idx as u32) * 4;
         match off {
             0 => self.t[idx].counter,
             2 => self.t[idx].control,
@@ -34,9 +34,9 @@ impl Timers {
     }
 
     pub fn write16(&mut self, addr: u32, val: u16) {
-        let idx = ((addr - 0x4000_0100) / 4) as usize;
+        let idx = ((addr - 0x0400_0100) / 4) as usize;
         if idx >= 4 { return; }
-        let off = (addr - 0x4000_0100) - (idx as u32) * 4;
+        let off = (addr - 0x0400_0100) - (idx as u32) * 4;
         match off {
             0 => self.t[idx].reload = val,
             2 => {
