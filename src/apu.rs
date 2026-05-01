@@ -447,7 +447,53 @@ impl Apu {
     }
 
     pub fn read16(&self, addr: u32) -> u16 {
+        // Readable channel state per GBATEK. Length-counter loads (low bits of
+        // SOUND[1234]CNT_L/H) are write-only; freq/trigger fields likewise.
+        // Other config bits read back as last written.
         match addr & 0xFFF {
+            // SOUND1CNT_L (sweep): shift bits 0-2, direction bit 3, period bits 4-6.
+            0x060 => {
+                (self.ch1.sweep_shift as u16)
+                    | ((self.ch1.sweep_neg as u16) << 3)
+                    | ((self.ch1.sweep_period as u16) << 4)
+            }
+            // SOUND1CNT_H (duty/envelope): duty bits 6-7, envelope bits 8-15.
+            0x062 => {
+                ((self.ch1.duty as u16) << 6)
+                    | ((self.ch1.envelope_step as u16) << 8)
+                    | ((self.ch1.envelope_dir as u16) << 11)
+                    | ((self.ch1.envelope_init as u16) << 12)
+            }
+            // SOUND2CNT_L (duty/envelope) — same layout as SOUND1CNT_H.
+            0x068 => {
+                ((self.ch2.duty as u16) << 6)
+                    | ((self.ch2.envelope_step as u16) << 8)
+                    | ((self.ch2.envelope_dir as u16) << 11)
+                    | ((self.ch2.envelope_init as u16) << 12)
+            }
+            // SOUND3CNT_L (DAC/bank): bit 5 bank_mode_64, bit 6 bank, bit 7 dac_on.
+            0x070 => {
+                ((self.ch3.bank_mode_64 as u16) << 5)
+                    | ((self.ch3.bank as u16) << 6)
+                    | ((self.ch3.dac_on as u16) << 7)
+            }
+            // SOUND3CNT_H (volume): bits 13-14 volume, bit 15 force_75.
+            0x072 => {
+                ((self.ch3.volume as u16) << 13)
+                    | ((self.ch3.force_75 as u16) << 15)
+            }
+            // SOUND4CNT_L (envelope): bits 8-15 envelope.
+            0x078 => {
+                ((self.ch4.envelope_step as u16) << 8)
+                    | ((self.ch4.envelope_dir as u16) << 11)
+                    | ((self.ch4.envelope_init as u16) << 12)
+            }
+            // SOUND4CNT_H (noise freq): bits 0-2 divisor, bit 3 width, bits 4-7 shift.
+            0x07C => {
+                (self.ch4.divisor_code as u16)
+                    | ((self.ch4.width_mode as u16) << 3)
+                    | ((self.ch4.clock_shift as u16) << 4)
+            }
             0x080 => self.soundcnt_l,
             0x082 => self.soundcnt_h,
             0x084 => {
