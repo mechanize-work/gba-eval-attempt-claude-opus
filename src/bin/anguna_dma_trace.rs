@@ -5,7 +5,7 @@ fn main() {
     let mut gba = Gba::new(rom);
     gba.reset();
     let mut fb = Box::new([0xFF000000u32; 240 * 160]);
-    let mut audio: Vec<i16> = Vec::with_capacity(2048);
+    let audio: Vec<i16> = Vec::with_capacity(2048);
     let mut last_active = [false; 4];
     let mut dma_count = [0u32; 4];
     

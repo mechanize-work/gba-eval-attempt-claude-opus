@@ -6,7 +6,6 @@ pub struct Timer {
     pub reload: u16,
     pub control: u16,
     pub prescaler_count: u32,
-    pub overflowed: bool,
     pub overflow_count: u32,
     pub enabled: bool,
 }
@@ -64,7 +63,7 @@ impl Timers {
 
     pub fn step(&mut self, cycles: u32) -> u16 {
         let mut irqs = 0u16;
-        for t in self.t.iter_mut() { t.overflowed = false; t.overflow_count = 0; }
+        for t in self.t.iter_mut() { t.overflow_count = 0; }
         let mut prev_overflow_count = 0u32;
         for i in 0..4 {
             if !self.t[i].enabled {
@@ -91,7 +90,6 @@ impl Timers {
             self.t[i].counter = counter as u16;
             self.t[i].overflow_count = overflow_count;
             if overflow_count > 0 {
-                self.t[i].overflowed = true;
                 if self.t[i].control & 0x40 != 0 {
                     irqs |= match i {
                         0 => IRQ_TIMER0,
@@ -106,9 +104,5 @@ impl Timers {
             }
         }
         irqs
-    }
-
-    pub fn overflowed(&self, ch: u8) -> bool {
-        self.t[ch as usize].overflowed
     }
 }
