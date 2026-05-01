@@ -630,6 +630,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             bus.ie = 0;
             bus.if_ = 0;
             cpu.flush_pipeline(bus);
+            // Real BIOS SoftReset: ~200 cycles for 0x200-byte clear plus setup.
+            bus.tick(200);
             true
         }
         0x01 => {
@@ -664,13 +666,38 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 bus.apu.reset();
             }
             if flags & 0x80 != 0 {
-                // Reset other IO regs (display, timers, dma, sound off)
+                // Reset all other IO regs (everything except SIO and sound).
+                // PPU display + scroll + window + blend + affine.
                 bus.ppu.dispcnt = 0x0080;
                 bus.ppu.dispstat = 0;
                 for i in 0..4 { bus.ppu.bgcnt[i] = 0; bus.ppu.bghofs[i] = 0; bus.ppu.bgvofs[i] = 0; }
+                bus.ppu.winh = [0; 2];
+                bus.ppu.winv = [0; 2];
+                bus.ppu.winin = 0;
+                bus.ppu.winout = 0;
+                bus.ppu.mosaic = 0;
+                bus.ppu.bldcnt = 0;
+                bus.ppu.bldalpha = 0;
+                bus.ppu.bldy = 0;
+                bus.ppu.bg2pa = 0x0100; bus.ppu.bg2pb = 0; bus.ppu.bg2pc = 0; bus.ppu.bg2pd = 0x0100;
+                bus.ppu.bg3pa = 0x0100; bus.ppu.bg3pb = 0; bus.ppu.bg3pc = 0; bus.ppu.bg3pd = 0x0100;
+                bus.ppu.bg2x = 0; bus.ppu.bg2y = 0;
+                bus.ppu.bg3x = 0; bus.ppu.bg3y = 0;
+                bus.ppu.bg2x_internal = 0; bus.ppu.bg2y_internal = 0;
+                bus.ppu.bg3x_internal = 0; bus.ppu.bg3y_internal = 0;
                 bus.dma.reset();
                 bus.timers.reset();
+                // Interrupt control + WAITCNT + keypad
+                bus.ie = 0;
+                bus.if_ = 0;
+                bus.ime = false;
+                bus.waitcnt = 0;
+                bus.keypad.cnt = 0;
             }
+            // Approximate BIOS dispatch — actual cycles depend on which flags
+            // were set (RAM clears can be expensive). Use a conservative
+            // baseline; large RAM clears scale via bus.tick proportionally.
+            bus.tick(50);
             true
         }
         0x02 => {
@@ -760,7 +787,9 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
         }
         0x0D => {
             // GetBiosChecksum: returns the BIOS CRC. Standard BIOS = 0xBAAE187F.
+            // Real BIOS computes the checksum (~3 cycles per BIOS word, ~16K words).
             cpu.r[0] = 0xBAAE_187F;
+            bus.tick(40000);
             true
         }
         0x0E => {
