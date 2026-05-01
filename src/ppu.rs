@@ -445,11 +445,14 @@ impl Ppu {
     fn render_mode3(&mut self, y: usize) {
         if self.dispcnt & 0x0400 == 0 { return; }
         let priority = (self.bgcnt[2] & 3) as u8;
+        let mosaic = self.bgcnt[2] & 0x40 != 0;
+        let mw = if mosaic { ((self.mosaic & 0xF) as i32 + 1).max(1) } else { 1 };
         let (px, py, pa, pc) = (self.bg2x_internal, self.bg2y_internal,
                                 self.bg2pa as i32, self.bg2pc as i32);
         for x in 0..SCREEN_W {
-            let cx = px + pa * x as i32;
-            let cy = py + pc * x as i32;
+            let xq = if mosaic { (x as i32 / mw) * mw } else { x as i32 };
+            let cx = px + pa * xq;
+            let cy = py + pc * xq;
             let sx = cx >> 8;
             let sy = cy >> 8;
             if sx < 0 || sx >= 240 || sy < 0 || sy >= 160 {
@@ -466,12 +469,15 @@ impl Ppu {
     fn render_mode4(&mut self, y: usize) {
         if self.dispcnt & 0x0400 == 0 { return; }
         let priority = (self.bgcnt[2] & 3) as u8;
+        let mosaic = self.bgcnt[2] & 0x40 != 0;
+        let mw = if mosaic { ((self.mosaic & 0xF) as i32 + 1).max(1) } else { 1 };
         let frame_base = if self.dispcnt & 0x0010 != 0 { 0xA000 } else { 0 };
         let (px, py, pa, pc) = (self.bg2x_internal, self.bg2y_internal,
                                 self.bg2pa as i32, self.bg2pc as i32);
         for x in 0..SCREEN_W {
-            let cx = px + pa * x as i32;
-            let cy = py + pc * x as i32;
+            let xq = if mosaic { (x as i32 / mw) * mw } else { x as i32 };
+            let cx = px + pa * xq;
+            let cy = py + pc * xq;
             let sx = cx >> 8;
             let sy = cy >> 8;
             if sx < 0 || sx >= 240 || sy < 0 || sy >= 160 {
@@ -492,12 +498,15 @@ impl Ppu {
     fn render_mode5(&mut self, y: usize) {
         if self.dispcnt & 0x0400 == 0 { return; }
         let priority = (self.bgcnt[2] & 3) as u8;
+        let mosaic = self.bgcnt[2] & 0x40 != 0;
+        let mw = if mosaic { ((self.mosaic & 0xF) as i32 + 1).max(1) } else { 1 };
         let frame_base = if self.dispcnt & 0x0010 != 0 { 0xA000 } else { 0 };
         let (px, py, pa, pc) = (self.bg2x_internal, self.bg2y_internal,
                                 self.bg2pa as i32, self.bg2pc as i32);
         for x in 0..SCREEN_W {
-            let cx = px + pa * x as i32;
-            let cy = py + pc * x as i32;
+            let xq = if mosaic { (x as i32 / mw) * mw } else { x as i32 };
+            let cx = px + pa * xq;
+            let cy = py + pc * xq;
             let sx = cx >> 8;
             let sy = cy >> 8;
             if sx < 0 || sx >= 160 || sy < 0 || sy >= 128 {
@@ -547,6 +556,9 @@ impl Ppu {
 
             let mut x_pos = (attr1 & 0x1FF) as i32;
             if x_pos & 0x100 != 0 { x_pos |= !0x1FF; }
+            // Skip sprites entirely off-screen horizontally (left of 0 or
+            // right of SCREEN_W) — saves the per-pixel loop overhead.
+            if x_pos + bw <= 0 || x_pos >= SCREEN_W as i32 { continue; }
 
             // Y is treated as 8-bit unsigned wrapping at 256: a sprite at
             // y_pos covers screen rows (y_pos + 0)..(y_pos + bh - 1) modulo 256.
