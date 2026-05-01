@@ -726,11 +726,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 let cur = bus.read16(bif_addr);
                 bus.write16(bif_addr, cur & !mask);
             }
-            // Spin: advance bus until a matching hardware IRQ fires. The CPU
-            // can't execute the user IRQ handler from inside HLE, so we just
-            // wait for the hardware bit and let the next cpu step deliver it.
-            // Tick in 4-cycle chunks so we react to IRQ firings within ~4
-            // cycles rather than ~16, matching the halt-loop granularity.
+            // Spin: advance bus until a matching hardware IRQ fires.
+            // Tick in 4-cycle chunks for fine IRQ wake granularity.
             for _ in 0..3_200_000u32 {
                 bus.halted = true;
                 bus.tick(4);
@@ -739,6 +736,16 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 }
             }
             bus.halted = false;
+            // Dispatch the IRQ synchronously so the BIOS IRQ handler (and
+            // user-installed handler) run before SWI returns to user code,
+            // matching real BIOS behavior. Advance r[15] past the SWI first
+            // so the IRQ's return_pc points to the instruction after the SWI,
+            // not the SWI itself (which would re-execute it).
+            if (bus.ie & bus.if_) != 0 && bus.ime && !cpu.flag(super::FLAG_I) {
+                let pc_advance = if cpu.thumb_mode() { 2 } else { 4 };
+                cpu.r[15] = cpu.r[15].wrapping_add(pc_advance);
+                cpu.check_interrupt(bus);
+            }
             true
         }
         0x0D => {
