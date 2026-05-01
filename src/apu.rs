@@ -376,7 +376,14 @@ impl Apu {
     }
 
     fn emit_sample(&mut self) {
-        let psg_l_vol = (self.soundcnt_l & 7) as i32 + 1; // 1-8
+        // Master sound enable
+        let master_on = self.soundcnt_x & 0x80 != 0;
+        if !master_on {
+            self.samples.push(0);
+            self.samples.push(0);
+            return;
+        }
+        let psg_l_vol = (self.soundcnt_l & 7) as i32 + 1;
         let psg_r_vol = ((self.soundcnt_l >> 4) & 7) as i32 + 1;
         let psg_l_en = (self.soundcnt_l >> 12) & 0xF;
         let psg_r_en = (self.soundcnt_l >> 8) & 0xF;
@@ -439,7 +446,15 @@ impl Apu {
         match addr & 0xFFF {
             0x080 => self.soundcnt_l,
             0x082 => self.soundcnt_h,
-            0x084 => self.soundcnt_x,
+            0x084 => {
+                // Update channel-active status bits
+                let mut x = self.soundcnt_x & 0xFF80;
+                if self.ch1.enabled { x |= 0x01; }
+                if self.ch2.enabled { x |= 0x02; }
+                if self.ch3.enabled { x |= 0x04; }
+                if self.ch4.enabled { x |= 0x08; }
+                x
+            }
             0x088 => self.soundbias,
             _ => 0,
         }

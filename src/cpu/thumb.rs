@@ -686,6 +686,117 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             }
             true
         }
+        0x10 => {
+            // BitUnPack: r0=src, r1=dst, r2=ptr to BitUnPackInfo struct
+            // BitUnPackInfo: u16 source_size, u8 source_unit_width, u8 dest_unit_width,
+            //                u32 data_offset
+            let src = cpu.r[0];
+            let dst = cpu.r[1];
+            let info = cpu.r[2];
+            let source_size = bus.read16(info & !1) as u32;
+            let source_width = bus.read8(info.wrapping_add(2));
+            let dest_width = bus.read8(info.wrapping_add(3));
+            let dat_off_raw = bus.read32(info.wrapping_add(4) & !3);
+            let data_offset = dat_off_raw & 0x7FFF_FFFF;
+            let zero_data_flag = dat_off_raw & 0x8000_0000 != 0;
+            let mut buffer = 0u32;
+            let mut buffer_bits = 0u32;
+            let mut sp = src;
+            let mut dp = dst;
+            let mut consumed = 0u32;
+            while consumed < source_size {
+                let b = bus.read8(sp) as u32;
+                sp = sp.wrapping_add(1);
+                consumed += 1;
+                let mut bits_processed = 0;
+                while bits_processed < 8 {
+                    let unit = (b >> bits_processed) & ((1u32 << source_width) - 1);
+                    bits_processed += source_width as u32;
+                    let dest_unit: u32 = if unit != 0 || zero_data_flag {
+                        unit + data_offset
+                    } else {
+                        0
+                    };
+                    buffer |= dest_unit << buffer_bits;
+                    buffer_bits += dest_width as u32;
+                    if buffer_bits >= 32 {
+                        bus.write32(dp & !3, buffer);
+                        dp = dp.wrapping_add(4);
+                        buffer = 0;
+                        buffer_bits = 0;
+                    }
+                }
+            }
+            if buffer_bits > 0 {
+                bus.write32(dp & !3, buffer);
+            }
+            true
+        }
+        0x14 | 0x15 => {
+            // RLUnCompWRAM (0x14) / RLUnCompVRAM (0x15)
+            let src = cpu.r[0];
+            let dst = cpu.r[1];
+            let halfword_dst = num == 0x15;
+            let header = bus.read32(src & !3);
+            let dec_size = header >> 8;
+            let mut sp = src.wrapping_add(4);
+            let mut dp = dst;
+            let mut written: u32 = 0;
+            let mut hbuf: u16 = 0;
+            let mut hbuf_count: u32 = 0;
+            while written < dec_size {
+                let flag = bus.read8(sp);
+                sp = sp.wrapping_add(1);
+                let n = (flag & 0x7F) as u32;
+                let compressed = flag & 0x80 != 0;
+                let count = if compressed { n + 3 } else { n + 1 };
+                if compressed {
+                    let b = bus.read8(sp);
+                    sp = sp.wrapping_add(1);
+                    for _ in 0..count {
+                        if written >= dec_size { break; }
+                        if halfword_dst {
+                            hbuf |= (b as u16) << (hbuf_count * 8);
+                            hbuf_count += 1;
+                            if hbuf_count == 2 {
+                                bus.write16(dp.wrapping_sub(1) & !1, hbuf);
+                                hbuf = 0;
+                                hbuf_count = 0;
+                            }
+                            dp = dp.wrapping_add(1);
+                        } else {
+                            bus.write8(dp, b);
+                            dp = dp.wrapping_add(1);
+                        }
+                        written += 1;
+                    }
+                } else {
+                    for _ in 0..count {
+                        if written >= dec_size { break; }
+                        let b = bus.read8(sp);
+                        sp = sp.wrapping_add(1);
+                        if halfword_dst {
+                            hbuf |= (b as u16) << (hbuf_count * 8);
+                            hbuf_count += 1;
+                            if hbuf_count == 2 {
+                                bus.write16(dp.wrapping_sub(1) & !1, hbuf);
+                                hbuf = 0;
+                                hbuf_count = 0;
+                            }
+                            dp = dp.wrapping_add(1);
+                        } else {
+                            bus.write8(dp, b);
+                            dp = dp.wrapping_add(1);
+                        }
+                        written += 1;
+                    }
+                }
+            }
+            if halfword_dst && hbuf_count > 0 {
+                bus.write16(dp.wrapping_sub(1) & !1, hbuf);
+            }
+            true
+        }
         0x11 | 0x12 => {
             // LZ77UnCompWRAM (0x11) / LZ77UnCompVRAM (0x12)
             // Both decompress LZ77 — diff is byte vs halfword writes

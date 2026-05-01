@@ -142,12 +142,12 @@ impl Bus {
             if self.ie & timer_irqs != 0 {
                 self.halted = false;
             }
-            // FIFO updates on timer overflow for DSound — call per overflow
-            for ch in 0..4u8 {
-                let n = self.timers.t[ch as usize].overflow_count;
-                for _ in 0..n {
-                    self.apu.on_timer_overflow(ch, &mut self.dma);
-                }
+        }
+        // FIFO updates on timer overflow for DSound — independent of IRQ enable
+        for ch in 0..4u8 {
+            let n = self.timers.t[ch as usize].overflow_count;
+            for _ in 0..n {
+                self.apu.on_timer_overflow(ch, &mut self.dma);
             }
         }
 
