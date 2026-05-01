@@ -11,7 +11,6 @@ pub struct DmaChannel {
     pub dst: u32,
     pub count: u32,
     pub active: bool,
-    pub repeat_pending: bool,
 }
 
 pub struct DmaController {

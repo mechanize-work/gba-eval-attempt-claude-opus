@@ -622,7 +622,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             let mode = bus.iwram[0x7FFA];
             for b in bus.iwram[0x7E00..0x8000].iter_mut() { *b = 0; }
             cpu.r = [0; 16];
-            cpu.cpsr = super::MODE_SYSTEM;
+            // Per BIOS spec: SYSTEM mode, IRQs/FIQs masked at CPSR level.
+            cpu.cpsr = super::MODE_SYSTEM | super::FLAG_I | super::FLAG_F;
             cpu.r13_svc = 0x03007FE0;
             cpu.r13_irq = 0x03007FA0;
             cpu.r13_usr = 0x03007F00;

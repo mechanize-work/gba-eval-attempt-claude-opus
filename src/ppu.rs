@@ -703,9 +703,7 @@ impl Ppu {
                         break;
                     }
                 }
-                if found || (mask_in & 0x10 != 0 && self.line_obj[x].valid && self.line_obj[x].priority == prio) {
-                    break;
-                }
+                if found { break; }
             }
             let _ = top_priority;
 
