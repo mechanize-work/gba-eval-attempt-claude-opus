@@ -205,7 +205,9 @@ pub fn dma_step(_bus: &mut Bus) -> bool {
             cref.dst = dst;
         }
         cref.active = false;
-        if !repeat || timing == 0 {
+        // FIFO DMA (timing=3) implicitly repeats — hardware ignores the repeat bit.
+        // For other modes, only clear enable when repeat is not set.
+        if !is_fifo && (!repeat || timing == 0) {
             cref.cnt_h &= !0x8000;
         }
         if irq {

@@ -468,6 +468,14 @@ impl Bus {
             }
             _ => {}
         }
+        // IF (0x4000202-0x4000203) is write-1-to-clear. An 8-bit write must only
+        // affect the targeted byte of IF; combining with the current value via
+        // read/modify/write would spuriously acknowledge bits in the other byte.
+        if (addr & 0xFFFFFE) == 0x000202 {
+            let mask = if (addr & 1) == 0 { val as u16 } else { (val as u16) << 8 };
+            self.if_ &= !mask;
+            return;
+        }
         let cur = self.read_io16(a);
         let new = if (addr & 1) == 0 {
             (cur & 0xFF00) | val as u16

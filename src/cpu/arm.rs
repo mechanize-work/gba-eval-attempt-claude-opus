@@ -576,15 +576,14 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
             first = false;
         }
     } else {
-        // Empty list: GBA quirk — transfer R15, advance Rn by 0x40
+        // Empty list: GBA quirk — transfer R15, advance Rn by 0x40.
+        // Use `addr` (already adjusted for pre/post and direction) so IB/DB
+        // pick the right slot rather than always start_addr.
         if l {
-            cpu.r[15] = bus.read32(start_addr & !3);
+            cpu.r[15] = bus.read32(addr & !3);
             cpu.flush_pipeline(bus);
         } else {
-            bus.write32(start_addr & !3, cpu.r[15].wrapping_add(4));
-        }
-        if u {
-            // already accounted
+            bus.write32(addr & !3, cpu.r[15].wrapping_add(4));
         }
     }
 
