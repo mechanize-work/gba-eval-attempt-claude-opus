@@ -564,6 +564,15 @@ impl Apu {
             self.ch1.sweep_freq_shadow = self.ch1.freq;
             self.ch1.sweep_counter = if self.ch1.sweep_period == 0 { 8 } else { self.ch1.sweep_period as u32 };
             self.ch1.sweep_enabled = self.ch1.sweep_period != 0 || self.ch1.sweep_shift != 0;
+            // Per spec: on trigger, if sweep shift > 0, perform an overflow
+            // check immediately. If the calculated frequency exceeds 2047,
+            // the channel is disabled at trigger time.
+            if self.ch1.sweep_shift != 0 {
+                let new_freq = self.ch1_sweep_calc();
+                if new_freq > 2047 {
+                    self.ch1.enabled = false;
+                }
+            }
         }
     }
     fn write_ch2_lo(&mut self, val: u16) {
