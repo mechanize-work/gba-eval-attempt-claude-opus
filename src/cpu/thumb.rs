@@ -537,6 +537,67 @@ fn fmt17(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
 /// (and the SWI should not be dispatched to BIOS).
 pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
     match num {
+        0x00 => {
+            // SoftReset: clear last 0x200 bytes of IWRAM, restore state, jump.
+            // Read jump target from 0x03007FFA (RAM-based reset entry).
+            let mode = bus.iwram[0x7FFA];
+            for b in bus.iwram[0x7E00..0x8000].iter_mut() { *b = 0; }
+            cpu.r = [0; 16];
+            cpu.cpsr = super::MODE_SYSTEM;
+            cpu.r13_svc = 0x03007FE0;
+            cpu.r13_irq = 0x03007FA0;
+            cpu.r13_usr = 0x03007F00;
+            cpu.r[13] = cpu.r13_usr;
+            cpu.r[15] = if mode == 0 { 0x08000000 } else { 0x02000000 };
+            cpu.flush_pipeline(bus);
+            true
+        }
+        0x01 => {
+            // RegisterRamReset
+            let flags = cpu.r[0];
+            if flags & 0x01 != 0 {
+                // Clear EWRAM (256K, but skip last 0x200 bytes)
+                for b in bus.ewram[..0x3FE00].iter_mut() { *b = 0; }
+            }
+            if flags & 0x02 != 0 {
+                // Clear IWRAM (32K, skip last 0x200 bytes for stack)
+                for b in bus.iwram[..0x7E00].iter_mut() { *b = 0; }
+            }
+            if flags & 0x04 != 0 {
+                // Clear palette
+                for b in bus.ppu.palette.iter_mut() { *b = 0; }
+            }
+            if flags & 0x08 != 0 {
+                // Clear VRAM
+                for b in bus.ppu.vram.iter_mut() { *b = 0; }
+            }
+            if flags & 0x10 != 0 {
+                // Clear OAM
+                for b in bus.ppu.oam.iter_mut() { *b = 0; }
+            }
+            if flags & 0x20 != 0 {
+                // Reset SIO/Multiboot — TODO
+            }
+            if flags & 0x40 != 0 {
+                // Reset Sound
+                bus.apu.reset();
+            }
+            if flags & 0x80 != 0 {
+                // Reset other IO regs (display, timers, dma, sound off)
+                bus.ppu.dispcnt = 0x0080;
+                bus.ppu.dispstat = 0;
+                for i in 0..4 { bus.ppu.bgcnt[i] = 0; bus.ppu.bghofs[i] = 0; bus.ppu.bgvofs[i] = 0; }
+                bus.dma.reset();
+                bus.timers.reset();
+            }
+            true
+        }
+        0x02 => {
+            // Halt: set IME=1, halt CPU
+            bus.ime = true;
+            bus.halted = true;
+            true
+        }
         0x06 => {
             // Div: r0 = r0 / r1, r1 = r0 % r1, r3 = abs(quotient)
             let n = cpu.r[0] as i32;
@@ -607,7 +668,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             let mut src = cpu.r[0];
             let mut dst = cpu.r[1];
             let len_mode = cpu.r[2];
-            let count = ((len_mode & 0x1FFFFF) as u32) & !7; // round down to 8
+            let count = ((len_mode & 0x1FFFFF) as u32) & !7;
             let fill = len_mode & (1 << 24) != 0;
             if fill {
                 let v = bus.read32(src & !3);
@@ -622,6 +683,84 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                     src = src.wrapping_add(4);
                     dst = dst.wrapping_add(4);
                 }
+            }
+            true
+        }
+        0x11 | 0x12 => {
+            // LZ77UnCompWRAM (0x11) / LZ77UnCompVRAM (0x12)
+            // Both decompress LZ77 — diff is byte vs halfword writes
+            let src = cpu.r[0];
+            let dst = cpu.r[1];
+            let halfword_dst = num == 0x12;
+            // Header: 32-bit word at src.
+            // bits 0-3: data type (1=8-bit, 2=16-bit unused?)
+            // bits 4-7: padding
+            // bits 8-31: decompressed size
+            let header = bus.read32(src & !3);
+            let dec_size = header >> 8;
+            let mut sp = src.wrapping_add(4);
+            let mut dp = dst;
+            let mut written: u32 = 0;
+            // For halfword-only dest, buffer 2 bytes at a time
+            let mut hbuf: u16 = 0;
+            let mut hbuf_count: u32 = 0;
+            while written < dec_size {
+                let flags = bus.read8(sp);
+                sp = sp.wrapping_add(1);
+                for bit in 0..8 {
+                    if written >= dec_size { break; }
+                    if flags & (0x80 >> bit) != 0 {
+                        // Compressed: 16-bit reference. byte0_high4 = num-3 (count), byte0_low4|byte1 = displacement-1
+                        let b0 = bus.read8(sp);
+                        let b1 = bus.read8(sp.wrapping_add(1));
+                        sp = sp.wrapping_add(2);
+                        let n = ((b0 >> 4) as u32) + 3;
+                        let disp = (((b0 as u32) & 0xF) << 8) | (b1 as u32);
+                        let back = disp + 1;
+                        for _ in 0..n {
+                            if written >= dec_size { break; }
+                            // Read previous byte from output
+                            let read_addr = dp.wrapping_sub(back);
+                            let b = bus.read8(read_addr);
+                            if halfword_dst {
+                                hbuf |= (b as u16) << (hbuf_count * 8);
+                                hbuf_count += 1;
+                                if hbuf_count == 2 {
+                                    bus.write16(dp.wrapping_sub(1) & !1, hbuf);
+                                    hbuf = 0;
+                                    hbuf_count = 0;
+                                }
+                                dp = dp.wrapping_add(1);
+                            } else {
+                                bus.write8(dp, b);
+                                dp = dp.wrapping_add(1);
+                            }
+                            written += 1;
+                        }
+                    } else {
+                        // Literal byte
+                        let b = bus.read8(sp);
+                        sp = sp.wrapping_add(1);
+                        if halfword_dst {
+                            hbuf |= (b as u16) << (hbuf_count * 8);
+                            hbuf_count += 1;
+                            if hbuf_count == 2 {
+                                bus.write16(dp.wrapping_sub(1) & !1, hbuf);
+                                hbuf = 0;
+                                hbuf_count = 0;
+                            }
+                            dp = dp.wrapping_add(1);
+                        } else {
+                            bus.write8(dp, b);
+                            dp = dp.wrapping_add(1);
+                        }
+                        written += 1;
+                    }
+                }
+            }
+            // Flush remaining halfword if needed
+            if halfword_dst && hbuf_count > 0 {
+                bus.write16(dp.wrapping_sub(1) & !1, hbuf);
             }
             true
         }

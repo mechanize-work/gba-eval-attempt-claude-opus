@@ -391,10 +391,21 @@ fn op_halfword(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
             cpu.flush_pipeline(bus);
             cycles += 2;
         }
+        // Add region waitstates for halfword (only matters for slow regions)
+        let region = (addr >> 24) & 0xF;
+        cycles += match region {
+            0x8..=0xD => 2,  // ROM halfword
+            _ => 0,
+        };
     } else {
         let v = cpu.r[rd] as u16;
         bus.write16(addr & !1, v);
         cycles = 2;
+        let region = (addr >> 24) & 0xF;
+        cycles += match region {
+            0x8..=0xD => 2,
+            _ => 0,
+        };
     }
     if post {
         let new = if u { addr.wrapping_add(offset) } else { addr.wrapping_sub(offset) };

@@ -226,8 +226,17 @@ impl Cpu {
         if (bus.if_ & bus.ie) == 0 || !bus.ime { return; }
         if self.flag(FLAG_I) { return; }
         self.irq_count += 1;
-        let pc_offset = if self.thumb_mode() { 4 } else { 8 };
-        let exec_pc = self.r[15].wrapping_sub(pc_offset);
+        // Compute return PC. r[15] in our convention always represents the
+        // instruction that's about to execute, with pipeline_valid==true
+        // meaning r[15] = exec_pc + 8/+4 (canonical PC value during execute),
+        // and pipeline_valid==false meaning r[15] = exec_pc directly (just
+        // branched, not yet refilled).
+        let exec_pc = if self.pipeline_valid {
+            let pc_offset = if self.thumb_mode() { 4 } else { 8 };
+            self.r[15].wrapping_sub(pc_offset)
+        } else {
+            self.r[15]
+        };
         let return_pc = exec_pc.wrapping_add(4);
         let cpsr_save = self.cpsr;
         self.switch_mode(MODE_IRQ);
@@ -245,6 +254,7 @@ impl Cpu {
             bus.run_dma();
             let cycles = 32;
             bus.tick(cycles);
+            bus.run_dma();
             if (bus.ie & bus.if_) != 0 {
                 bus.halted = false;
             }
