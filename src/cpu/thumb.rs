@@ -625,6 +625,11 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             cpu.r[3] = (q.wrapping_abs()) as u32;
             true
         }
+        0x0D => {
+            // GetBiosChecksum: returns the BIOS CRC. Standard BIOS = 0xBAAE187F.
+            cpu.r[0] = 0xBAAE_187F;
+            true
+        }
         0x08 => {
             // Sqrt: r0 = isqrt(r0) (Newton's method for integer sqrt)
             let n = cpu.r[0] as u64;
