@@ -479,9 +479,6 @@ impl Bus {
 
     pub fn write_io16(&mut self, addr: u32, val: u16) {
         let a = addr & 0xFFFFFE;
-        if std::env::var("TRACE_IO").is_ok() {
-            eprintln!("[IO_W] addr={:08x} val={:04x}", a, val);
-        }
         let local = a & 0x00FF_FFFE; // strip region high bits
         // Internal Memory Control at 0x04000800-0x04000803 is outside the
         // 0x3FF dispatch window — handle it separately so it doesn't fold
