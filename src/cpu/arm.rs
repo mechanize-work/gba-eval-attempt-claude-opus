@@ -373,11 +373,10 @@ fn op_halfword(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     if l {
         let v = match sh {
             1 => {
-                // LDRH
                 let raw = bus.read16(addr & !1) as u32;
                 if addr & 1 != 0 { raw.rotate_right(8) } else { raw }
             }
-            2 => bus.read8(addr) as i8 as i32 as u32, // LDRSB
+            2 => bus.read8(addr) as i8 as i32 as u32,
             3 => {
                 if addr & 1 != 0 {
                     bus.read8(addr) as i8 as i32 as u32
@@ -393,7 +392,6 @@ fn op_halfword(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
             cycles += 2;
         }
     } else {
-        // STRH
         let v = cpu.r[rd] as u16;
         bus.write16(addr & !1, v);
         cycles = 2;
@@ -526,7 +524,6 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
                     cpu.flush_pipeline(bus);
                     cycles += 2;
                     if s {
-                        // Restore CPSR from SPSR (return from exception)
                         let spsr = cpu.spsr;
                         if user_bank {
                             // shouldn't happen if list has 15
@@ -540,7 +537,6 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
                 let mut v = cpu.r[i];
                 if i == 15 { v = v.wrapping_add(4); }
                 if first && i == rn as usize && w {
-                    // First reg = base, writes original base
                     v = base;
                 }
                 bus.write32(addr & !3, v);
