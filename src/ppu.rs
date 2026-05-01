@@ -718,6 +718,17 @@ impl Ppu {
 
             self.framebuffer[y * SCREEN_W + x] = rgb555_to_argb(final_color);
         }
+        // Green-swap (GREEN_SWAP register, 0x4000002 bit 0): swap the green
+        // channel of each adjacent pixel pair on the line.
+        if self.green_swap & 1 != 0 {
+            for x in (0..SCREEN_W).step_by(2) {
+                let i = y * SCREEN_W + x;
+                let g0 = self.framebuffer[i] & 0x0000_FF00;
+                let g1 = self.framebuffer[i + 1] & 0x0000_FF00;
+                self.framebuffer[i] = (self.framebuffer[i] & 0xFFFF_00FF) | g1;
+                self.framebuffer[i + 1] = (self.framebuffer[i + 1] & 0xFFFF_00FF) | g0;
+            }
+        }
     }
 
     fn in_window(&self, win: usize, x: usize, y: usize) -> bool {
