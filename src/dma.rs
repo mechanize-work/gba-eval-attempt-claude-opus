@@ -66,7 +66,6 @@ impl DmaController {
                 c.cnt_h = val;
                 let now_enabled = val & 0x8000 != 0;
                 if !was_enabled && now_enabled {
-                    // Latch
                     c.src = c.sad & if ch_idx == 0 { 0x07FF_FFFF } else { 0x0FFF_FFFF };
                     c.dst = c.dad & if ch_idx == 3 { 0x0FFF_FFFF } else { 0x07FF_FFFF };
                     c.count = if c.cnt_l == 0 {
@@ -79,6 +78,10 @@ impl DmaController {
                         c.active = true;
                     } else {
                         c.active = false;
+                    }
+                    if std::env::var("TRACE_DMA").is_ok() {
+                        eprintln!("DMA{} enable: src={:08x} dst={:08x} count={} cnt_h={:04x}",
+                            ch_idx, c.src, c.dst, c.count, val);
                     }
                 } else if !now_enabled {
                     c.active = false;

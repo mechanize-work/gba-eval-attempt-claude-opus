@@ -29,7 +29,7 @@ impl Gba {
         // Run until VBlank-end + complete frame.
         // 228 lines × 1232 cycles/line = 280896 cycles per frame.
         let target_frame = self.bus.ppu.frame_counter.wrapping_add(1);
-        let mut safety = 600_000u32;
+        let mut safety = 5_000_000u32;
         while self.bus.ppu.frame_counter != target_frame && safety > 0 {
             self.cpu.step(&mut self.bus);
             safety -= 1;

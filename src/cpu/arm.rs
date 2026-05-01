@@ -85,14 +85,17 @@ fn op_bx(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     3
 }
 
-fn op_swi(cpu: &mut Cpu, bus: &mut Bus, _op: u32) -> u32 {
+fn op_swi(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     let return_pc = cpu.r[15].wrapping_sub(4);
+    if std::env::var("TRACE_SWI").is_ok() {
+        eprintln!("SWI ARM #{:06x} return_pc={:08x}", op & 0xFFFFFF, return_pc);
+    }
     let cpsr = cpu.cpsr;
     cpu.switch_mode(MODE_SVC);
     cpu.spsr = cpsr;
     cpu.r[14] = return_pc;
     cpu.set_flag(FLAG_T, false);
-    cpu.cpsr |= 0x80; // I=1
+    cpu.cpsr |= 0x80;
     cpu.r[15] = 0x08;
     cpu.flush_pipeline(bus);
     3

@@ -204,17 +204,21 @@ impl Cpu {
         self.cpsr = (self.cpsr & !0x1F) | (new_mode & 0x1F);
     }
 
-    /// Refill the prefetch pipeline after a branch.
-    pub fn flush_pipeline(&mut self, bus: &mut Bus) {
+    /// Mark pipeline invalid so it will be refilled before the next instruction.
+    pub fn flush_pipeline(&mut self, _bus: &mut Bus) {
+        self.pipeline_valid = false;
+    }
+
+    fn refill_pipeline(&mut self, bus: &mut Bus) {
         if self.thumb_mode() {
             self.r[15] &= !1;
             self.pipeline[0] = bus.read16(self.r[15]) as u32;
-            self.pipeline[1] = bus.read16(self.r[15] + 2) as u32;
+            self.pipeline[1] = bus.read16(self.r[15].wrapping_add(2)) as u32;
             self.r[15] = self.r[15].wrapping_add(4);
         } else {
             self.r[15] &= !3;
             self.pipeline[0] = bus.read32(self.r[15]);
-            self.pipeline[1] = bus.read32(self.r[15] + 4);
+            self.pipeline[1] = bus.read32(self.r[15].wrapping_add(4));
             self.r[15] = self.r[15].wrapping_add(8);
         }
         self.pipeline_valid = true;
@@ -223,8 +227,12 @@ impl Cpu {
     pub fn check_interrupt(&mut self, bus: &mut Bus) {
         if (bus.if_ & bus.ie) == 0 || !bus.ime { return; }
         if self.flag(FLAG_I) { return; }
-        // Take IRQ
-        let return_pc = self.r[15].wrapping_sub(if self.thumb_mode() { 4 } else { 8 }).wrapping_add(4);
+        // When servicing an IRQ between instructions, our pipeline state was just
+        // refilled so r[15] = exec_pc + 8/4. The instruction we were about to execute
+        // is at exec_pc; we want to return to that one, so LR = exec_pc + 4.
+        let pc_offset = if self.thumb_mode() { 4 } else { 8 };
+        let exec_pc = self.r[15].wrapping_sub(pc_offset);
+        let return_pc = exec_pc.wrapping_add(4);
         let cpsr_save = self.cpsr;
         self.switch_mode(MODE_IRQ);
         self.spsr = cpsr_save;
@@ -256,22 +264,29 @@ impl Cpu {
         self.check_interrupt(bus);
 
         if !self.pipeline_valid {
-            self.flush_pipeline(bus);
+            self.refill_pipeline(bus);
         }
 
-        let cycles = if self.thumb_mode() {
-            let opcode = self.pipeline[0] as u16;
-            self.pipeline[0] = self.pipeline[1];
-            self.pipeline[1] = bus.read16(self.r[15]) as u32;
-            self.r[15] = self.r[15].wrapping_add(2);
-            thumb::execute(self, bus, opcode)
+        let thumb = self.thumb_mode();
+        let opcode = self.pipeline[0];
+        let cycles = if thumb {
+            thumb::execute(self, bus, opcode as u16)
         } else {
-            let opcode = self.pipeline[0];
-            self.pipeline[0] = self.pipeline[1];
-            self.pipeline[1] = bus.read32(self.r[15]);
-            self.r[15] = self.r[15].wrapping_add(4);
             arm::execute(self, bus, opcode)
         };
+
+        if !self.pipeline_valid {
+            // A branch occurred; pipeline will be refilled at start of next step.
+        } else {
+            self.pipeline[0] = self.pipeline[1];
+            if thumb {
+                self.pipeline[1] = bus.read16(self.r[15]) as u32;
+                self.r[15] = self.r[15].wrapping_add(2);
+            } else {
+                self.pipeline[1] = bus.read32(self.r[15]);
+                self.r[15] = self.r[15].wrapping_add(4);
+            }
+        }
 
         bus.tick(cycles);
         cycles

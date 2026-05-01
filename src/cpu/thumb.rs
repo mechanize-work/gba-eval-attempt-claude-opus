@@ -521,8 +521,12 @@ fn fmt16(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
 }
 
 // Format 17: SWI
-fn fmt17(cpu: &mut Cpu, bus: &mut Bus, _op: u16) -> u32 {
+fn fmt17(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
     let return_pc = cpu.r[15].wrapping_sub(2);
+    if std::env::var("TRACE_SWI").is_ok() {
+        eprintln!("SWI THUMB #{:02x} pc={:08x} R0={:08x} R1={:08x} R2={:08x} R3={:08x}",
+            op & 0xFF, return_pc, cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3]);
+    }
     let cpsr = cpu.cpsr;
     cpu.switch_mode(MODE_SVC);
     cpu.spsr = cpsr;

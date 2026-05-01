@@ -312,12 +312,18 @@ impl Bus {
                 let off = (a as usize) & 0x3FE;
                 self.ppu.palette[off] = (val & 0xFF) as u8;
                 self.ppu.palette[off + 1] = (val >> 8) as u8;
+                if std::env::var("TRACE_PAL").is_ok() && val != 0 {
+                    eprintln!("PAL write {:04x} = {:04x}", off, val);
+                }
             }
             0x6 => {
                 let mut off = (a as usize) & 0x1FFFE;
                 if off >= 0x18000 { off -= 0x8000; }
                 self.ppu.vram[off] = (val & 0xFF) as u8;
                 self.ppu.vram[off + 1] = (val >> 8) as u8;
+                if std::env::var("TRACE_VRAM").is_ok() && val != 0 {
+                    eprintln!("VRAM write {:04x} = {:04x}", off, val);
+                }
             }
             0x7 => {
                 let off = (a as usize) & 0x3FE;
@@ -348,11 +354,17 @@ impl Bus {
             0x5 => {
                 let off = (a as usize) & 0x3FC;
                 self.ppu.palette[off..off + 4].copy_from_slice(&val.to_le_bytes());
+                if std::env::var("TRACE_PAL").is_ok() && val != 0 {
+                    eprintln!("PAL write32 {:04x} = {:08x}", off, val);
+                }
             }
             0x6 => {
                 let mut off = (a as usize) & 0x1FFFC;
                 if off >= 0x18000 { off -= 0x8000; }
                 self.ppu.vram[off..off + 4].copy_from_slice(&val.to_le_bytes());
+                if std::env::var("TRACE_VRAM").is_ok() && val != 0 {
+                    eprintln!("VRAM write32 {:04x} = {:08x}", off, val);
+                }
             }
             0x7 => {
                 let off = (a as usize) & 0x3FC;
