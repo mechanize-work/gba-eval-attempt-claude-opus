@@ -457,7 +457,9 @@ impl Bus {
                 return;
             }
             0x000300 => {
-                self.postflg = val | (self.postflg & 0xFE);
+                // POSTFLG is a 1-bit register (bit 0 only); bits 1-7 are
+                // reserved and read as 0. Drop the extra bits on write.
+                self.postflg = val & 1;
                 return;
             }
             _ => {}
