@@ -135,6 +135,7 @@ fn op_msr(cpu: &mut Cpu, op: u32) -> u32 {
         let mut effective_mask = mask;
         if in_user { effective_mask &= 0xFF00_0000; }
         let new_cpsr = (cpu.cpsr & !effective_mask) | (val & effective_mask);
+        let old_t = cpu.cpsr & FLAG_T;
         if (mask & 0xFF) != 0 && !in_user {
             // Mode change
             let new_mode = new_cpsr & 0x1F;
@@ -142,6 +143,10 @@ fn op_msr(cpu: &mut Cpu, op: u32) -> u32 {
             cpu.cpsr = (new_cpsr & !0x1F) | (cpu.cpsr & 0x1F);
         } else {
             cpu.cpsr = new_cpsr;
+        }
+        // If T flag toggled, the prefetched pipeline is from the wrong mode.
+        if (cpu.cpsr & FLAG_T) != old_t {
+            cpu.pipeline_valid = false;
         }
     }
     1
@@ -266,8 +271,13 @@ fn op_data_processing(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         // TST/TEQ/CMP/CMN with rd=15 and S — used for some return-from-exception
         let spsr = cpu.spsr;
         let new_mode = spsr & 0x1F;
+        let old_t = cpu.cpsr & FLAG_T;
         cpu.switch_mode(new_mode);
         cpu.cpsr = spsr;
+        // If T flag toggled, the prefetched pipeline is now from the wrong mode.
+        if (cpu.cpsr & FLAG_T) != old_t {
+            cpu.flush_pipeline(bus);
+        }
     }
 
     cycles
