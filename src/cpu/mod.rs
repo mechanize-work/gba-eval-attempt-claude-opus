@@ -274,7 +274,12 @@ impl Cpu {
                     bus.halted = false;
                 }
             }
-            // If still halted (no IRQ raised), return ceiling cycles.
+            // If IRQ woke us, dispatch synchronously so the user IRQ handler
+            // runs immediately rather than waiting for the next cpu.step's
+            // check_interrupt — this matches real-hardware IRQ-from-halt timing.
+            if !bus.halted && (bus.ie & bus.if_) != 0 && bus.ime && !self.flag(FLAG_I) {
+                self.check_interrupt(bus);
+            }
             return total.max(4);
         }
 

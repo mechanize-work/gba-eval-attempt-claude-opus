@@ -655,6 +655,23 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             // STRB to HALTCNT, return).
             bus.halted = true;
             bus.tick(30);
+            // Wait for IRQ inside HLE so user IRQ handler runs DURING Halt
+            // (matching real BIOS), then dispatch synchronously.
+            for _ in 0..3_200_000u32 {
+                if !bus.halted { break; }
+                bus.run_dma();
+                bus.tick(4);
+                if (bus.ie & bus.if_) != 0 {
+                    bus.halted = false;
+                    break;
+                }
+            }
+            bus.halted = false;
+            if (bus.ie & bus.if_) != 0 && bus.ime && !cpu.flag(super::FLAG_I) {
+                let pc_advance = if cpu.thumb_mode() { 2 } else { 4 };
+                cpu.r[15] = cpu.r[15].wrapping_add(pc_advance);
+                cpu.check_interrupt(bus);
+            }
             true
         }
         0x03 => {
@@ -663,6 +680,21 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             bus.stopped = true;
             bus.halted = true;
             bus.tick(30);
+            for _ in 0..3_200_000u32 {
+                if !bus.halted { break; }
+                bus.run_dma();
+                bus.tick(4);
+                if (bus.ie & bus.if_) != 0 {
+                    bus.halted = false;
+                    break;
+                }
+            }
+            bus.halted = false;
+            if (bus.ie & bus.if_) != 0 && bus.ime && !cpu.flag(super::FLAG_I) {
+                let pc_advance = if cpu.thumb_mode() { 2 } else { 4 };
+                cpu.r[15] = cpu.r[15].wrapping_add(pc_advance);
+                cpu.check_interrupt(bus);
+            }
             true
         }
         0x27 => {
@@ -676,6 +708,21 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                 bus.stopped = true;
             }
             bus.tick(30);
+            for _ in 0..3_200_000u32 {
+                if !bus.halted { break; }
+                bus.run_dma();
+                bus.tick(4);
+                if (bus.ie & bus.if_) != 0 {
+                    bus.halted = false;
+                    break;
+                }
+            }
+            bus.halted = false;
+            if (bus.ie & bus.if_) != 0 && bus.ime && !cpu.flag(super::FLAG_I) {
+                let pc_advance = if cpu.thumb_mode() { 2 } else { 4 };
+                cpu.r[15] = cpu.r[15].wrapping_add(pc_advance);
+                cpu.check_interrupt(bus);
+            }
             true
         }
         0x06 => {
