@@ -84,7 +84,7 @@ fn op_bx(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     3
 }
 
-fn op_swi(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
+fn op_swi(cpu: &mut Cpu, bus: &mut Bus, _op: u32) -> u32 {
     let return_pc = cpu.r[15].wrapping_sub(4);
     let cpsr = cpu.cpsr;
     cpu.switch_mode(MODE_SVC);

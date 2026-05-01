@@ -441,19 +441,40 @@ impl Ppu {
     fn render_mode3(&mut self, y: usize) {
         if self.dispcnt & 0x0400 == 0 { return; }
         let priority = (self.bgcnt[2] & 3) as u8;
+        let (px, py, pa, pc) = (self.bg2x_internal, self.bg2y_internal,
+                                self.bg2pa as i32, self.bg2pc as i32);
         for x in 0..SCREEN_W {
-            let off = (y * SCREEN_W + x) * 2;
+            let cx = px + pa * x as i32;
+            let cy = py + pc * x as i32;
+            let sx = cx >> 8;
+            let sy = cy >> 8;
+            if sx < 0 || sx >= 240 || sy < 0 || sy >= 160 {
+                self.line_bg[2][x] = Pixel::default();
+                continue;
+            }
+            let off = (sy as usize * 240 + sx as usize) * 2;
             let pix = u16::from_le_bytes([self.vram[off], self.vram[off + 1]]);
             self.line_bg[2][x] = Pixel { color: pix, priority, valid: true, semi_transparent: false };
         }
+        let _ = y;
     }
 
     fn render_mode4(&mut self, y: usize) {
         if self.dispcnt & 0x0400 == 0 { return; }
         let priority = (self.bgcnt[2] & 3) as u8;
         let frame_base = if self.dispcnt & 0x0010 != 0 { 0xA000 } else { 0 };
+        let (px, py, pa, pc) = (self.bg2x_internal, self.bg2y_internal,
+                                self.bg2pa as i32, self.bg2pc as i32);
         for x in 0..SCREEN_W {
-            let off = frame_base + y * SCREEN_W + x;
+            let cx = px + pa * x as i32;
+            let cy = py + pc * x as i32;
+            let sx = cx >> 8;
+            let sy = cy >> 8;
+            if sx < 0 || sx >= 240 || sy < 0 || sy >= 160 {
+                self.line_bg[2][x] = Pixel::default();
+                continue;
+            }
+            let off = frame_base + sy as usize * 240 + sx as usize;
             let idx = self.vram[off] as usize;
             if idx == 0 { self.line_bg[2][x] = Pixel::default(); }
             else {
@@ -461,17 +482,29 @@ impl Ppu {
                 self.line_bg[2][x] = Pixel { color: pix, priority, valid: true, semi_transparent: false };
             }
         }
+        let _ = y;
     }
 
     fn render_mode5(&mut self, y: usize) {
-        if self.dispcnt & 0x0400 == 0 || y >= 128 { return; }
+        if self.dispcnt & 0x0400 == 0 { return; }
         let priority = (self.bgcnt[2] & 3) as u8;
         let frame_base = if self.dispcnt & 0x0010 != 0 { 0xA000 } else { 0 };
-        for x in 0..160 {
-            let off = frame_base + (y * 160 + x) * 2;
+        let (px, py, pa, pc) = (self.bg2x_internal, self.bg2y_internal,
+                                self.bg2pa as i32, self.bg2pc as i32);
+        for x in 0..SCREEN_W {
+            let cx = px + pa * x as i32;
+            let cy = py + pc * x as i32;
+            let sx = cx >> 8;
+            let sy = cy >> 8;
+            if sx < 0 || sx >= 160 || sy < 0 || sy >= 128 {
+                self.line_bg[2][x] = Pixel::default();
+                continue;
+            }
+            let off = frame_base + (sy as usize * 160 + sx as usize) * 2;
             let pix = u16::from_le_bytes([self.vram[off], self.vram[off + 1]]);
             self.line_bg[2][x] = Pixel { color: pix, priority, valid: true, semi_transparent: false };
         }
+        let _ = y;
     }
 
     fn render_objects(&mut self, y: usize) {

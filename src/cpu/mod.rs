@@ -226,9 +226,6 @@ impl Cpu {
         if (bus.if_ & bus.ie) == 0 || !bus.ime { return; }
         if self.flag(FLAG_I) { return; }
         self.irq_count += 1;
-        // When servicing an IRQ between instructions, our pipeline state was just
-        // refilled so r[15] = exec_pc + 8/4. The instruction we were about to execute
-        // is at exec_pc; we want to return to that one, so LR = exec_pc + 4.
         let pc_offset = if self.thumb_mode() { 4 } else { 8 };
         let exec_pc = self.r[15].wrapping_sub(pc_offset);
         let return_pc = exec_pc.wrapping_add(4);
@@ -245,10 +242,11 @@ impl Cpu {
     /// Step one instruction. Returns approximate cycle count.
     pub fn step(&mut self, bus: &mut Bus) -> u32 {
         if bus.halted {
-            // While halted, run any pending DMAs (DMA runs independent of CPU)
             bus.run_dma();
-            // Advance time
-            let cycles = 8;
+            // Step in chunks proportional to time-to-next-event for efficiency.
+            // Use 32 cycles (close to one HBlank period) so we don't over-shoot
+            // events but we also don't waste loop overhead.
+            let cycles = 32;
             bus.tick(cycles);
             if (bus.ie & bus.if_) != 0 {
                 bus.halted = false;
@@ -268,17 +266,11 @@ impl Cpu {
 
         let thumb = self.thumb_mode();
         let opcode = self.pipeline[0];
-        // Add wait state for fetching from ROM (gamepak)
-        let pc_region = (self.r[15] >> 24) & 0xF;
-        let fetch_wait = if pc_region >= 0x8 && pc_region <= 0xD {
-            if thumb { 1 } else { 1 }
-        } else { 0 };
         let cycles = if thumb {
             thumb::execute(self, bus, opcode as u16)
         } else {
             arm::execute(self, bus, opcode)
         };
-        let cycles = cycles + fetch_wait;
 
         if !self.pipeline_valid {
             // A branch occurred; pipeline will be refilled at start of next step.
@@ -319,6 +311,6 @@ pub fn cond_passed(cond: u32, cpsr: u32) -> bool {
         0xC => !z && (n == v),
         0xD => z || (n != v),
         0xE => true,
-        _ => true,
+        _ => false,  // 0xF: undefined / never executed on ARMv4
     }
 }

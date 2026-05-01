@@ -521,7 +521,7 @@ fn fmt16(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
 }
 
 // Format 17: SWI
-fn fmt17(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+fn fmt17(cpu: &mut Cpu, bus: &mut Bus, _op: u16) -> u32 {
     let return_pc = cpu.r[15].wrapping_sub(2);
     let cpsr = cpu.cpsr;
     cpu.switch_mode(MODE_SVC);

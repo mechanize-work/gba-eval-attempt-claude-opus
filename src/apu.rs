@@ -466,7 +466,7 @@ impl Apu {
             0x084 => self.soundcnt_x = (self.soundcnt_x & 0x000F) | (val & 0x0080),
             0x088 => self.soundbias = val,
             0x090..=0x09F => {
-                let off = ((addr & 0xF) as usize);
+                let off = (addr & 0xF) as usize;
                 let bank = ((!self.ch3.bank) & 1) as usize * 16;
                 self.ch3.samples[bank + off] = val as u8;
                 self.ch3.samples[bank + off + 1] = (val >> 8) as u8;
