@@ -56,14 +56,8 @@ pub struct Bus {
     /// Last opened bus value (used as default for unmapped reads).
     pub open_bus: u32,
 
-    /// Cycles consumed (for timer / ppu progress when CPU is halted / DMA running).
-    pub cycle_remainder: u32,
-
     /// Scratch counter — total cycles since reset (for diagnostics).
     pub cycles: u64,
-
-    /// Pre-decoded prefetched rom buffer (gamepak prefetch).
-    pub prefetch_active: bool,
 
     /// Last value fetched from BIOS code. Real hardware blocks BIOS reads
     /// from outside BIOS code; the bus returns the last prefetched word.
@@ -97,9 +91,7 @@ impl Bus {
             waitcnt: 0,
             internal_memory_control: 0,
             open_bus: 0,
-            cycle_remainder: 0,
             cycles: 0,
-            prefetch_active: false,
             last_bios_fetch: 0xE129F000,
             outside_bios: false,
             write_count_by_region: [0; 16],
@@ -123,7 +115,6 @@ impl Bus {
         self.waitcnt = 0;
         self.internal_memory_control = 0;
         self.open_bus = 0;
-        self.cycle_remainder = 0;
         self.cycles = 0;
     }
 

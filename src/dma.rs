@@ -16,26 +16,17 @@ pub struct DmaChannel {
 
 pub struct DmaController {
     pub ch: [DmaChannel; 4],
-    pub fifo_a_pending: bool,
-    pub fifo_b_pending: bool,
-    pub running: bool,
 }
 
 impl DmaController {
     pub fn new() -> Self {
         DmaController {
             ch: [DmaChannel::default(); 4],
-            fifo_a_pending: false,
-            fifo_b_pending: false,
-            running: false,
         }
     }
 
     pub fn reset(&mut self) {
         self.ch = [DmaChannel::default(); 4];
-        self.fifo_a_pending = false;
-        self.fifo_b_pending = false;
-        self.running = false;
     }
 
     pub fn read16(&self, addr: u32) -> u16 {
@@ -114,7 +105,6 @@ impl DmaController {
     }
 
     pub fn request_fifo_a(&mut self) {
-        self.fifo_a_pending = true;
         // Find DMA1 or DMA2 with timing=3 and dest=0x040000A0
         for ch in [1, 2] {
             let c = &mut self.ch[ch];
@@ -128,7 +118,6 @@ impl DmaController {
         }
     }
     pub fn request_fifo_b(&mut self) {
-        self.fifo_b_pending = true;
         for ch in [1, 2] {
             let c = &mut self.ch[ch];
             if c.cnt_h & 0x8000 != 0 && (c.cnt_h >> 12) & 3 == 3
