@@ -636,8 +636,9 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             // RegisterRamReset
             let flags = cpu.r[0];
             if flags & 0x01 != 0 {
-                // Clear EWRAM (256K, but skip last 0x200 bytes)
-                for b in bus.ewram[..0x3FE00].iter_mut() { *b = 0; }
+                // Clear all of EWRAM (256K). BIOS workspace lives in IWRAM,
+                // not EWRAM, so no bytes are reserved here.
+                for b in bus.ewram.iter_mut() { *b = 0; }
             }
             if flags & 0x02 != 0 {
                 // Clear IWRAM (32K, skip last 0x200 bytes for stack)

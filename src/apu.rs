@@ -500,7 +500,9 @@ impl Apu {
                 let now_on = val & 0x80 != 0;
                 self.soundcnt_x = (self.soundcnt_x & 0x000F) | (val & 0x0080);
                 if was_on && !now_on {
-                    // Master disabled — reset channel state
+                    // Master disabled — reset channel state and clear PSG/DMA
+                    // sound mixers (SOUNDCNT_L/H), matching real hardware which
+                    // zeros these on master-off.
                     self.ch1.enabled = false;
                     self.ch2.enabled = false;
                     self.ch3.enabled = false;
@@ -509,6 +511,8 @@ impl Apu {
                     self.fifo_b.clear();
                     self.fifo_a_sample = 0;
                     self.fifo_b_sample = 0;
+                    self.soundcnt_l = 0;
+                    self.soundcnt_h = 0;
                 }
             }
             0x088 => self.soundbias = val,
