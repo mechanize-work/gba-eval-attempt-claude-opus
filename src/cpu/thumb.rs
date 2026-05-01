@@ -748,6 +748,9 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                     dst = dst.wrapping_add(4);
                 }
             }
+            // Approximate the real BIOS CpuFastSet timing — roughly one cycle
+            // per word transferred (vs the BIOS loop which is slower).
+            bus.tick(count);
             true
         }
         0x10 => {
