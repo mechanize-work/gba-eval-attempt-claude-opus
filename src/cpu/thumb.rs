@@ -722,9 +722,11 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             // Spin: advance bus until a matching hardware IRQ fires. The CPU
             // can't execute the user IRQ handler from inside HLE, so we just
             // wait for the hardware bit and let the next cpu step deliver it.
-            for _ in 0..200_000u32 {
+            // Tick in 16-cycle chunks so we react to IRQ firings within ~16
+            // cycles rather than ~64.
+            for _ in 0..800_000u32 {
                 bus.halted = true;
-                bus.tick(64);
+                bus.tick(16);
                 if (bus.ie & bus.if_ & mask) != 0 {
                     break;
                 }
