@@ -938,8 +938,9 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                     }
                 }
             }
-            // Approximate BIOS CpuSet timing — ~2 cycles per unit transferred.
-            bus.tick(count * 2);
+            // Approximate BIOS CpuSet timing — real BIOS does LDR+STR+inc+loop
+            // per unit (~6-8 cycles for word, ~5-6 for halfword in THUMB).
+            bus.tick(count * 6);
             true
         }
         0x0C => {
@@ -964,9 +965,10 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                     dst = dst.wrapping_add(4);
                 }
             }
-            // Approximate the real BIOS CpuFastSet timing — roughly one cycle
-            // per word transferred (vs the BIOS loop which is slower).
-            bus.tick(count);
+            // Approximate real BIOS CpuFastSet timing — uses LDMIA/STMIA with
+            // 8 registers per iteration. Roughly ~4 cycles per word in IWRAM,
+            // higher for slower regions, so this is a midpoint estimate.
+            bus.tick(count * 4);
             true
         }
         0x10 => {
