@@ -214,7 +214,13 @@ fn fmt4(cpu: &mut Cpu, op: u16) -> u32 {
             let r = a.wrapping_mul(b);
             cpu.r[rd] = r;
             set_nz(cpu, r);
-            cycles += 3;
+            // ARM7TDMI MUL: 1 + m cycles, where m = 1..4 depending on multiplier (Rs).
+            let m = b;
+            let mc = if (m & 0xFFFF_FF00) == 0 || (m & 0xFFFF_FF00) == 0xFFFF_FF00 { 1 }
+                else if (m & 0xFFFF_0000) == 0 || (m & 0xFFFF_0000) == 0xFFFF_0000 { 2 }
+                else if (m & 0xFF00_0000) == 0 || (m & 0xFF00_0000) == 0xFF00_0000 { 3 }
+                else { 4 };
+            cycles += mc;
         }
         0xE => { let r = a & !b; cpu.r[rd] = r; set_nz(cpu, r); }
         0xF => { let r = !b; cpu.r[rd] = r; set_nz(cpu, r); }
@@ -629,6 +635,8 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             // IntrWait / VBlankIntrWait — block until a matching IRQ fires.
             // r0 = clear flag; r1 = wait bitmask. SWI 0x05 = IntrWait(1, 1).
             let mask = if num == 0x05 { 1u16 } else { cpu.r[1] as u16 };
+            // Empty mask is degenerate (would loop forever) — return immediately.
+            if mask == 0 { return true; }
             let clear = num == 0x05 || cpu.r[0] != 0;
             bus.ime = true;
             let bif_addr = 0x0300_7FF8u32;

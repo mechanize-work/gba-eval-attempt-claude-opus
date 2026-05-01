@@ -323,7 +323,19 @@ fn op_mull(cpu: &mut Cpu, op: u32) -> u32 {
         cpu.set_flag(FLAG_N, result & 0x8000_0000_0000_0000 != 0);
         cpu.set_flag(FLAG_Z, result == 0);
     }
-    5
+    let m = cpu.r[rs];
+    let mul_cycles = if signed {
+        if (m & 0xFFFF_FF00) == 0 || (m & 0xFFFF_FF00) == 0xFFFF_FF00 { 1 }
+        else if (m & 0xFFFF_0000) == 0 || (m & 0xFFFF_0000) == 0xFFFF_0000 { 2 }
+        else if (m & 0xFF00_0000) == 0 || (m & 0xFF00_0000) == 0xFF00_0000 { 3 }
+        else { 4 }
+    } else {
+        if (m & 0xFFFF_FF00) == 0 { 1 }
+        else if (m & 0xFFFF_0000) == 0 { 2 }
+        else if (m & 0xFF00_0000) == 0 { 3 }
+        else { 4 }
+    };
+    2 + mul_cycles + if acc { 1 } else { 0 }
 }
 
 fn op_swp(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
