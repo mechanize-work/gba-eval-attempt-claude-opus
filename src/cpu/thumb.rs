@@ -770,6 +770,9 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             let clear = num == 0x05 || cpu.r[0] != 0;
             bus.ime = true;
             let bif_addr = 0x0300_7FF8u32;
+            // Approximate BIOS IntrWait setup overhead before the halt loop
+            // (read IF, set up wait, etc.).
+            bus.tick(30);
             // If not clearing pre-existing flags, return immediately on match.
             if !clear {
                 let cur = bus.read16(bif_addr);
