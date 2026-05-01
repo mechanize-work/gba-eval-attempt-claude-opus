@@ -488,8 +488,10 @@ impl Apu {
             0x07C => self.write_ch4_freq(val),
             0x080 => self.soundcnt_l = val & 0xFF77,
             0x082 => {
-                // FIFO reset bits auto-clear after taking effect
-                self.soundcnt_h = val & 0x77FF;
+                // SOUNDCNT_H: bits 0-3 are PSG ratio + DMA volume; bits 8-10, 12-14
+                // are DMA enable/timer; bits 11, 15 are FIFO reset (write-only,
+                // auto-clear); bits 4-7 are reserved (always read 0).
+                self.soundcnt_h = val & 0x770F;
                 if val & 0x0800 != 0 { self.fifo_a.clear(); self.fifo_a_sample = 0; }
                 if val & 0x8000 != 0 { self.fifo_b.clear(); self.fifo_b_sample = 0; }
             }

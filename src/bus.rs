@@ -455,10 +455,13 @@ impl Bus {
         let a = addr & !1;
         match addr & 0xFFFFFF {
             0x000301 => {
+                // HALTCNT: bit 7 = Stop (low-power), 0 = Halt. Both put the
+                // CPU in halted state; Stop additionally restricts the wake
+                // sources but our halt-clear logic (any IE-matched IRQ) is a
+                // close-enough approximation.
+                self.halted = true;
                 if val & 0x80 != 0 {
                     self.stopped = true;
-                } else {
-                    self.halted = true;
                 }
                 return;
             }
