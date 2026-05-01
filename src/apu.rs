@@ -506,6 +506,17 @@ impl Apu {
                 x
             }
             0x088 => self.soundbias,
+            // Wave RAM reads — per GBATEK, the I/O window (0x90..0x9F) maps
+            // to the bank NOT currently being played by the channel (matching
+            // the write path). 16 bytes addressable as 8 halfwords.
+            0x090..=0x09F => {
+                let off = (addr & 0xF) as usize;
+                let bank = ((!self.ch3.bank) & 1) as usize * 16;
+                u16::from_le_bytes([
+                    self.ch3.samples[bank + off],
+                    self.ch3.samples[bank + off + 1],
+                ])
+            }
             _ => 0,
         }
     }
