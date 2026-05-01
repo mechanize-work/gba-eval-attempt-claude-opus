@@ -654,7 +654,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             // (real BIOS Halt is roughly ~20 cycles: SVC entry, push/pop,
             // STRB to HALTCNT, return).
             bus.halted = true;
-            bus.tick(20);
+            bus.tick(10);
             true
         }
         0x03 => {
@@ -662,7 +662,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             // GAMEPAK IRQ occurs (we approximate via the standard halt-wake).
             bus.stopped = true;
             bus.halted = true;
-            bus.tick(20);
+            bus.tick(10);
             true
         }
         0x27 => {
@@ -675,7 +675,7 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             if val & 0x80 != 0 {
                 bus.stopped = true;
             }
-            bus.tick(20);
+            bus.tick(10);
             true
         }
         0x06 => {
