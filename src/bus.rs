@@ -281,8 +281,8 @@ impl Bus {
                 self.write16(addr & !1, v);
             }
             0x6 => {
-                // VRAM: byte writes only allowed in BG areas (mirror to halfword)
-                let off = (addr as usize) & 0x1FFFE;
+                let mut off = (addr as usize) & 0x1FFFE;
+                if off >= 0x18000 { off -= 0x8000; }
                 let bg_end = if self.ppu.dispcnt & 0x7 >= 3 { 0x14000 } else { 0x10000 };
                 if off < bg_end {
                     let v = (val as u16) | ((val as u16) << 8);

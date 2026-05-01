@@ -1,7 +1,8 @@
 use crate::dma::DmaController;
 
 const SAMPLE_RATE: u32 = 32768;
-const CYCLES_PER_SAMPLE: u32 = 16 * 1024 * 1024 / SAMPLE_RATE; // 512
+// 16777216 Hz / 32768 Hz = 512 cycles per sample
+const CYCLES_PER_SAMPLE: u32 = 16777216 / SAMPLE_RATE;
 
 pub struct Apu {
     pub samples: Vec<i16>,
@@ -383,10 +384,12 @@ impl Apu {
             self.samples.push(0);
             return;
         }
-        let psg_l_vol = (self.soundcnt_l & 7) as i32 + 1;
-        let psg_r_vol = ((self.soundcnt_l >> 4) & 7) as i32 + 1;
-        let psg_l_en = (self.soundcnt_l >> 12) & 0xF;
+        // SOUNDCNT_L: bits 0-2 = right vol, 4-6 = left vol,
+        //             bits 8-11 = right en, 12-15 = left en
+        let psg_r_vol = (self.soundcnt_l & 7) as i32 + 1;
+        let psg_l_vol = ((self.soundcnt_l >> 4) & 7) as i32 + 1;
         let psg_r_en = (self.soundcnt_l >> 8) & 0xF;
+        let psg_l_en = (self.soundcnt_l >> 12) & 0xF;
 
         let mut psg_l = 0i32;
         let mut psg_r = 0i32;
@@ -411,10 +414,11 @@ impl Apu {
 
         let mut l = psg_l;
         let mut r = psg_r;
-        if self.soundcnt_h & 0x0200 != 0 { r += a * 4; }
-        if self.soundcnt_h & 0x0100 != 0 { l += a * 4; }
-        if self.soundcnt_h & 0x2000 != 0 { r += b * 4; }
-        if self.soundcnt_h & 0x1000 != 0 { l += b * 4; }
+        // SOUNDCNT_H bits: 8=A_R, 9=A_L, 12=B_R, 13=B_L
+        if self.soundcnt_h & 0x0100 != 0 { r += a * 4; }
+        if self.soundcnt_h & 0x0200 != 0 { l += a * 4; }
+        if self.soundcnt_h & 0x1000 != 0 { r += b * 4; }
+        if self.soundcnt_h & 0x2000 != 0 { l += b * 4; }
 
         // SOUNDBIAS adds offset (default 0x200)
         let bias = (self.soundbias & 0x3FF) as i32;
@@ -474,7 +478,8 @@ impl Apu {
             0x07C => self.write_ch4_freq(val),
             0x080 => self.soundcnt_l = val & 0xFF77,
             0x082 => {
-                self.soundcnt_h = val;
+                // FIFO reset bits auto-clear after taking effect
+                self.soundcnt_h = val & 0x77FF;
                 if val & 0x0800 != 0 { self.fifo_a.clear(); self.fifo_a_sample = 0; }
                 if val & 0x8000 != 0 { self.fifo_b.clear(); self.fifo_b_sample = 0; }
             }

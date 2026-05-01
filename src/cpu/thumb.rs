@@ -273,7 +273,7 @@ fn fmt5(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
 fn fmt6(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
     let rd = ((op >> 8) & 7) as usize;
     let imm = (op & 0xFF) as u32 * 4;
-    let pc = cpu.r[15] & !2; // word-aligned
+    let pc = cpu.r[15] & !2;
     let addr = pc.wrapping_add(imm);
     cpu.r[rd] = bus.read32(addr & !3);
     3
