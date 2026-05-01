@@ -517,7 +517,7 @@ fn fmt16(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
     if !cond_passed(cond as u32, cpu.cpsr) { return 1; }
     cpu.r[15] = cpu.r[15].wrapping_add(off as u32);
     cpu.flush_pipeline(bus);
-    3
+    2
 }
 
 // Format 17: SWI
@@ -541,7 +541,7 @@ fn fmt18(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
     if off & 0x800 != 0 { off |= 0xFFFF_F000; }
     cpu.r[15] = cpu.r[15].wrapping_add(off);
     cpu.flush_pipeline(bus);
-    3
+    2
 }
 
 // Format 19: Long branch with link
@@ -561,6 +561,6 @@ fn fmt19(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
         cpu.r[14] = return_lr;
         cpu.r[15] = new_pc;
         cpu.flush_pipeline(bus);
-        3
+        2
     }
 }

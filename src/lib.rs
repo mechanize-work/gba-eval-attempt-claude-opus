@@ -97,8 +97,7 @@ pub unsafe extern "C" fn emu_set_keys(k: u32) {
 pub unsafe extern "C" fn emu_run_frame() {
     let s = state();
     if let Some(gba) = s.gba.as_mut() {
-        // Drain audio at the start of frame so emu_audio_samples returns
-        // exactly the samples produced this frame.
+        // Drain previous audio so this frame's samples start at index 0.
         s.audio.clear();
         gba.run_frame(&mut s.framebuffer, &mut s.audio);
     }

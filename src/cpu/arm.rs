@@ -65,14 +65,14 @@ pub fn execute(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
 fn op_b(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     let link = op & 0x0100_0000 != 0;
     let imm24 = op & 0x00FF_FFFF;
-    let offset = ((imm24 << 8) as i32) >> 6; // sign-extend and *4
-    let pc = cpu.r[15]; // PC is 8 ahead due to pipeline
+    let offset = ((imm24 << 8) as i32) >> 6;
+    let pc = cpu.r[15];
     if link {
         cpu.r[14] = pc.wrapping_sub(4);
     }
     cpu.r[15] = pc.wrapping_add(offset as u32);
     cpu.flush_pipeline(bus);
-    3
+    2
 }
 
 fn op_bx(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
@@ -249,7 +249,6 @@ fn op_data_processing(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         cpu.r[rd] = result;
         if rd == 15 {
             if s {
-                // Mode return
                 let spsr = cpu.spsr;
                 let new_mode = spsr & 0x1F;
                 cpu.switch_mode(new_mode);
