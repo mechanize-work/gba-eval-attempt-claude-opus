@@ -404,11 +404,12 @@ impl Ppu {
         } else {
             (self.bg3x_internal, self.bg3y_internal, self.bg3pa as i32, self.bg3pc as i32)
         };
-        let _ = mosaic;
+        let mw = if mosaic { ((self.mosaic & 0xF) as i32 + 1).max(1) } else { 1 };
 
         for x in 0..SCREEN_W {
-            let cx = px + pa * x as i32;
-            let cy = py + pc * x as i32;
+            let xq = if mosaic { (x as i32 / mw) * mw } else { x as i32 };
+            let cx = px + pa * xq;
+            let cy = py + pc * xq;
             let mut sx = cx >> 8;
             let mut sy = cy >> 8;
             let in_bounds = if wraparound {
@@ -554,6 +555,9 @@ impl Ppu {
             let palette_num = ((attr2 >> 12) & 0xF) as usize;
             let hflip = !affine && attr1 & 0x1000 != 0;
             let vflip = !affine && attr1 & 0x2000 != 0;
+            let obj_mosaic = attr0 & 0x1000 != 0;
+            let m_x = if obj_mosaic { ((self.mosaic >> 8) & 0xF) as i32 + 1 } else { 1 };
+            let m_y = if obj_mosaic { ((self.mosaic >> 12) & 0xF) as i32 + 1 } else { 1 };
 
             // Affine matrix
             let (pa, pb, pc, pd) = if affine {
@@ -568,9 +572,17 @@ impl Ppu {
             };
             let cx = bw / 2;
             let cy = bh / 2;
-            let sprite_iy = line - yy;
+            let sprite_iy_raw = line - yy;
+            // Apply Y mosaic in screen-space within the sprite.
+            let sprite_iy = if obj_mosaic {
+                let abs_y = line / m_y * m_y - yy;
+                abs_y.max(0).min(bh - 1)
+            } else {
+                sprite_iy_raw
+            };
 
-            for sx in 0..bw {
+            for sx_raw in 0..bw {
+                let sx = if obj_mosaic { (sx_raw / m_x) * m_x } else { sx_raw };
                 let dx = (sx - cx) as i32;
                 let dy = (sprite_iy - cy) as i32;
                 let mut tex_x = (pa * dx + pb * dy) >> 8;
@@ -614,7 +626,7 @@ impl Ppu {
                 };
                 if pal_idx == 0 { continue; }
 
-                let screen_x = x_pos + sx;
+                let screen_x = x_pos + sx_raw;
                 if screen_x < 0 || screen_x >= SCREEN_W as i32 { continue; }
 
                 if obj_mode == 2 {
