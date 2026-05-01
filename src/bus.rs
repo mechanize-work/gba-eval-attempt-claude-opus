@@ -530,7 +530,7 @@ impl Bus {
                 }
             }
             0x202 => self.if_ &= !val,
-            0x204 => self.waitcnt = val & 0x7FFF,
+            0x204 => self.waitcnt = val & 0x5FFF, // bits 13, 15 reserved/RO
             0x208 => self.ime = (val & 1) != 0,
             0x20A => {}
 
