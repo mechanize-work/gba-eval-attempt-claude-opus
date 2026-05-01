@@ -280,7 +280,10 @@ fn op_mul(cpu: &mut Cpu, op: u32) -> u32 {
     let rn = ((op >> 12) & 0xF) as usize;
     let rs = ((op >> 8) & 0xF) as usize;
     let rm = (op & 0xF) as usize;
-    let mut result = cpu.r[rm].wrapping_mul(cpu.r[rs]);
+    // Sample rs BEFORE the writeback so the cycle count reflects the original
+    // multiplier value (the writeback may have overwritten it if rs==rd).
+    let m = cpu.r[rs];
+    let mut result = cpu.r[rm].wrapping_mul(m);
     if acc {
         result = result.wrapping_add(cpu.r[rn]);
     }
@@ -288,7 +291,6 @@ fn op_mul(cpu: &mut Cpu, op: u32) -> u32 {
     if s {
         set_nz(cpu, result);
     }
-    let m = cpu.r[rs];
     let cycles = if (m & 0xFFFF_FF00) == 0 || (m & 0xFFFF_FF00) == 0xFFFF_FF00 { 1 }
         else if (m & 0xFFFF_0000) == 0 || (m & 0xFFFF_0000) == 0xFFFF_0000 { 2 }
         else if (m & 0xFF00_0000) == 0 || (m & 0xFF00_0000) == 0xFF00_0000 { 3 }
@@ -304,12 +306,15 @@ fn op_mull(cpu: &mut Cpu, op: u32) -> u32 {
     let rdlo = ((op >> 12) & 0xF) as usize;
     let rs = ((op >> 8) & 0xF) as usize;
     let rm = (op & 0xF) as usize;
+    // Sample rs/rm BEFORE the writeback (rs/rm may equal rdhi/rdlo).
+    let m_rm = cpu.r[rm];
+    let m = cpu.r[rs];
     let result: u64 = if signed {
-        let a = cpu.r[rm] as i32 as i64;
-        let b = cpu.r[rs] as i32 as i64;
+        let a = m_rm as i32 as i64;
+        let b = m as i32 as i64;
         (a as i64).wrapping_mul(b as i64) as u64
     } else {
-        (cpu.r[rm] as u64).wrapping_mul(cpu.r[rs] as u64)
+        (m_rm as u64).wrapping_mul(m as u64)
     };
     let result = if acc {
         let cur = ((cpu.r[rdhi] as u64) << 32) | (cpu.r[rdlo] as u64);
@@ -323,7 +328,6 @@ fn op_mull(cpu: &mut Cpu, op: u32) -> u32 {
         cpu.set_flag(FLAG_N, result & 0x8000_0000_0000_0000 != 0);
         cpu.set_flag(FLAG_Z, result == 0);
     }
-    let m = cpu.r[rs];
     let mul_cycles = if signed {
         if (m & 0xFFFF_FF00) == 0 || (m & 0xFFFF_FF00) == 0xFFFF_FF00 { 1 }
         else if (m & 0xFFFF_0000) == 0 || (m & 0xFFFF_0000) == 0xFFFF_0000 { 2 }
