@@ -80,6 +80,15 @@ fn main() {
     for fi in 0..frames {
         audio.clear();
         gba.run_frame(&mut fb, &mut audio);
+        // Quick dump: are there any writes to VRAM happening?
+        if env::var("CHECK_PAL").is_ok() && fi % 30 == 0 {
+            // Check IWRAM at 0x03000000 for any nonzero data (where game stores palette buffer)
+            let iwram_lo: u32 = u32::from_le_bytes(gba.bus.iwram[0..4].try_into().unwrap());
+            let iwram_pal: u32 = u32::from_le_bytes(gba.bus.iwram[0x3c18 - 0x3000..0x3c1c - 0x3000].try_into().unwrap());
+            let _ = iwram_pal;
+            eprintln!("frame {}: iwram[0]={:08x} iwram_at_03003c18={:?}", fi, iwram_lo,
+                &gba.bus.iwram[0xc18..0xc28]);
+        }
         if env::var("DEBUG_REGS").is_ok() {
             let p = &gba.bus.ppu;
             let vram_nz = p.vram.iter().filter(|&&b| b != 0).count();
@@ -88,8 +97,9 @@ fn main() {
             // Read 0x03007FF8 (BIOS IRQ flag) and 0x03007FFC (user IRQ handler ptr)
             let irq_flag = u32::from_le_bytes(gba.bus.iwram[0x7FF8..0x7FFC].try_into().unwrap());
             let irq_handler = u32::from_le_bytes(gba.bus.iwram[0x7FFC..0x8000].try_into().unwrap());
-            eprintln!("frame {}: dispcnt={:04x} dispstat={:04x} ie={:04x} if={:04x} ime={} halted={} pc={:08x} ifl={:08x} ihp={:08x} vnz={} pnz={} onz={}",
-                fi, p.dispcnt, p.dispstat, gba.bus.ie, gba.bus.if_, gba.bus.ime, gba.bus.halted, gba.cpu.r[15], irq_flag, irq_handler, vram_nz, pal_nz, oam_nz);
+            eprintln!("frame {}: dispcnt={:04x} bg2cnt={:04x} bg3cnt={:04x} winh={:04x},{:04x} winv={:04x},{:04x} winin={:04x} winout={:04x} vnz={} pnz={}",
+                fi, p.dispcnt, p.bgcnt[2], p.bgcnt[3], p.winh[0], p.winh[1], p.winv[0], p.winv[1], p.winin, p.winout, vram_nz, pal_nz);
+            let _ = irq_flag; let _ = irq_handler; let _ = oam_nz;
         }
     }
     if let Some(path) = out {
@@ -104,4 +114,11 @@ fn main() {
         }
     }
     eprintln!("done ({} frames)", frames);
+    if env::var("DEBUG_REGS").is_ok() {
+        eprintln!("Write counts by region:");
+        for (i, c) in gba.bus.write_count_by_region.iter().enumerate() {
+            if *c > 0 { eprintln!("  region {:x}: {}", i, c); }
+        }
+        eprintln!("IRQs taken: {}", gba.cpu.irq_count);
+    }
 }

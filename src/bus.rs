@@ -64,6 +64,8 @@ pub struct Bus {
 
     /// Pre-decoded prefetched rom buffer (gamepak prefetch).
     pub prefetch_active: bool,
+
+    pub write_count_by_region: [u64; 16],
 }
 
 impl Bus {
@@ -91,6 +93,7 @@ impl Bus {
             cycle_remainder: 0,
             cycles: 0,
             prefetch_active: false,
+            write_count_by_region: [0; 16],
         }
     }
 
@@ -258,6 +261,7 @@ impl Bus {
 
     pub fn write8(&mut self, addr: u32, val: u8) {
         let region = Self::region(addr);
+        self.write_count_by_region[region as usize] += 1;
         match region {
             0x2 => {
                 let off = (addr as usize) & 0x3FFFF;
@@ -269,9 +273,11 @@ impl Bus {
             }
             0x4 => self.write_io8(addr, val),
             0x5 => {
-                // Palette: byte writes mirror to halfword
                 let v = (val as u16) | ((val as u16) << 8);
                 self.write16(addr & !1, v);
+                if std::env::var("TRACE_PAL").is_ok() {
+                    eprintln!("PAL write8 {:08x} = {:02x}", addr, val);
+                }
             }
             0x6 => {
                 // VRAM: byte writes only allowed in BG areas (mirror to halfword)
@@ -296,6 +302,10 @@ impl Bus {
     pub fn write16(&mut self, addr: u32, val: u16) {
         let a = addr & !1;
         let region = Self::region(a);
+        self.write_count_by_region[region as usize] += 1;
+        if std::env::var("TRACE_USER_FLAG").is_ok() && Self::region(a) == 3 && (a & 0x7FFE) == 0x7FF8 {
+            eprintln!("WRITE iwram[7FF8] (={:08x}) = {:04x}", a, val);
+        }
         match region {
             0x2 => {
                 let off = (a as usize) & 0x3FFFE;
@@ -312,8 +322,8 @@ impl Bus {
                 let off = (a as usize) & 0x3FE;
                 self.ppu.palette[off] = (val & 0xFF) as u8;
                 self.ppu.palette[off + 1] = (val >> 8) as u8;
-                if std::env::var("TRACE_PAL").is_ok() && val != 0 {
-                    eprintln!("PAL write {:04x} = {:04x}", off, val);
+                if std::env::var("TRACE_PAL").is_ok() {
+                    eprintln!("PAL write16 {:04x} = {:04x}", off, val);
                 }
             }
             0x6 => {
@@ -321,8 +331,8 @@ impl Bus {
                 if off >= 0x18000 { off -= 0x8000; }
                 self.ppu.vram[off] = (val & 0xFF) as u8;
                 self.ppu.vram[off + 1] = (val >> 8) as u8;
-                if std::env::var("TRACE_VRAM").is_ok() && val != 0 {
-                    eprintln!("VRAM write {:04x} = {:04x}", off, val);
+                if std::env::var("TRACE_VRAM").is_ok() {
+                    eprintln!("VRAM write16 {:04x} = {:04x}", off, val);
                 }
             }
             0x7 => {
@@ -341,6 +351,10 @@ impl Bus {
     pub fn write32(&mut self, addr: u32, val: u32) {
         let a = addr & !3;
         let region = Self::region(a);
+        self.write_count_by_region[region as usize] += 1;
+        if std::env::var("TRACE_USER_FLAG").is_ok() && (a & 0x0FFFFFFC) == 0x03007FF8 {
+            eprintln!("WRITE32 {:08x} = {:08x}", a, val);
+        }
         match region {
             0x2 => {
                 let off = (a as usize) & 0x3FFFC;
@@ -354,7 +368,7 @@ impl Bus {
             0x5 => {
                 let off = (a as usize) & 0x3FC;
                 self.ppu.palette[off..off + 4].copy_from_slice(&val.to_le_bytes());
-                if std::env::var("TRACE_PAL").is_ok() && val != 0 {
+                if std::env::var("TRACE_PAL").is_ok() {
                     eprintln!("PAL write32 {:04x} = {:08x}", off, val);
                 }
             }
@@ -362,8 +376,8 @@ impl Bus {
                 let mut off = (a as usize) & 0x1FFFC;
                 if off >= 0x18000 { off -= 0x8000; }
                 self.ppu.vram[off..off + 4].copy_from_slice(&val.to_le_bytes());
-                if std::env::var("TRACE_VRAM").is_ok() && val != 0 {
-                    eprintln!("VRAM write32 {:04x} = {:08x}", off, val);
+                if std::env::var("TRACE_VRAM").is_ok() {
+                    eprintln!("VRAM write32 a={:08x} off={:04x} = {:08x}", a, off, val);
                 }
             }
             0x7 => {
@@ -430,11 +444,9 @@ impl Bus {
     }
 
     pub fn write_io8(&mut self, addr: u32, val: u8) {
-        // Many IO regs can be written as 8-bit; for simplicity merge into 16-bit write.
         let a = addr & !1;
-        // Some regs (HALTCNT 0x4000301, POSTFLG 0x4000300) are byte-only.
         match addr & 0xFFFFFF {
-            0x4000301 => {
+            0x000301 => {
                 if val & 0x80 != 0 {
                     self.stopped = true;
                 } else {
@@ -442,7 +454,7 @@ impl Bus {
                 }
                 return;
             }
-            0x4000300 => {
+            0x000300 => {
                 self.postflg = val | (self.postflg & 0xFE);
                 return;
             }

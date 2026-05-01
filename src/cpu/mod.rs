@@ -60,11 +60,9 @@ pub struct Cpu {
     pub r14_und: u32,
     pub spsr_und: u32,
 
-    /// Current instruction pipeline (prefetch). [0]=executed, [1]=decoded, [2]=fetching.
-    /// PC always points to the address of the instruction being fetched.
-    /// We use a 2-stage pipeline approximation.
     pub pipeline: [u32; 2],
     pub pipeline_valid: bool,
+    pub irq_count: u64,
 }
 
 impl Cpu {
@@ -83,6 +81,7 @@ impl Cpu {
             r13_und: 0, r14_und: 0, spsr_und: 0,
             pipeline: [0; 2],
             pipeline_valid: false,
+            irq_count: 0,
         }
     }
 
@@ -227,6 +226,7 @@ impl Cpu {
     pub fn check_interrupt(&mut self, bus: &mut Bus) {
         if (bus.if_ & bus.ie) == 0 || !bus.ime { return; }
         if self.flag(FLAG_I) { return; }
+        self.irq_count += 1;
         // When servicing an IRQ between instructions, our pipeline state was just
         // refilled so r[15] = exec_pc + 8/4. The instruction we were about to execute
         // is at exec_pc; we want to return to that one, so LR = exec_pc + 4.
