@@ -539,7 +539,6 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
     match num {
         0x00 => {
             // SoftReset: clear last 0x200 bytes of IWRAM, restore state, jump.
-            // Read jump target from 0x03007FFA (RAM-based reset entry).
             let mode = bus.iwram[0x7FFA];
             for b in bus.iwram[0x7E00..0x8000].iter_mut() { *b = 0; }
             cpu.r = [0; 16];
@@ -549,6 +548,10 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             cpu.r13_usr = 0x03007F00;
             cpu.r[13] = cpu.r13_usr;
             cpu.r[15] = if mode == 0 { 0x08000000 } else { 0x02000000 };
+            // Disable interrupts at boot
+            bus.ime = false;
+            bus.ie = 0;
+            bus.if_ = 0;
             cpu.flush_pipeline(bus);
             true
         }
@@ -620,6 +623,22 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             cpu.r[0] = q as u32;
             cpu.r[1] = r as u32;
             cpu.r[3] = (q.wrapping_abs()) as u32;
+            true
+        }
+        0x08 => {
+            // Sqrt: r0 = isqrt(r0) (Newton's method for integer sqrt)
+            let n = cpu.r[0] as u64;
+            if n == 0 {
+                cpu.r[0] = 0;
+            } else {
+                let mut x = n;
+                let mut y = (x + 1) / 2;
+                while y < x {
+                    x = y;
+                    y = (x + n / x) / 2;
+                }
+                cpu.r[0] = x as u32;
+            }
             true
         }
         0x0B => {

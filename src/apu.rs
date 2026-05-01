@@ -451,8 +451,8 @@ impl Apu {
             0x080 => self.soundcnt_l,
             0x082 => self.soundcnt_h,
             0x084 => {
-                // Update channel-active status bits
-                let mut x = self.soundcnt_x & 0xFF80;
+                // SOUNDCNT_X: bits 0-3 active flags, bit 7 master enable, others reserved
+                let mut x = self.soundcnt_x & 0x0080;
                 if self.ch1.enabled { x |= 0x01; }
                 if self.ch2.enabled { x |= 0x02; }
                 if self.ch3.enabled { x |= 0x04; }
