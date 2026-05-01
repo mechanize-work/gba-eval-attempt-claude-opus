@@ -155,12 +155,19 @@ pub fn dma_step(_bus: &mut Bus) -> bool {
         }
         let ch = match chosen { Some(c) => c, None => return false };
         let c = _bus.dma.ch[ch];
-        let word = c.cnt_h & 0x0400 != 0;
-        let dst_inc = match (c.cnt_h >> 5) & 3 {
-            0 => if word { 4i32 } else { 2 },
-            1 => -(if word { 4 } else { 2 }),
-            2 => 0,
-            _ => if word { 4 } else { 2 }, // increment+reload
+        let timing = (c.cnt_h >> 12) & 3;
+        // FIFO DMA forces 32-bit transfers and fixed-destination, regardless of cnt_h bits.
+        let is_fifo = timing == 3 && (ch == 1 || ch == 2);
+        let word = if is_fifo { true } else { c.cnt_h & 0x0400 != 0 };
+        let dst_inc = if is_fifo {
+            0i32
+        } else {
+            match (c.cnt_h >> 5) & 3 {
+                0 => if word { 4i32 } else { 2 },
+                1 => -(if word { 4 } else { 2 }),
+                2 => 0,
+                _ => if word { 4 } else { 2 }, // increment+reload
+            }
         };
         let src_inc = match (c.cnt_h >> 7) & 3 {
             0 => if word { 4i32 } else { 2 },
@@ -188,7 +195,6 @@ pub fn dma_step(_bus: &mut Bus) -> bool {
             count -= 1;
         }
         let cnt_h = c.cnt_h;
-        let timing = (cnt_h >> 12) & 3;
         let repeat = cnt_h & 0x0200 != 0;
         let irq = cnt_h & 0x4000 != 0;
 

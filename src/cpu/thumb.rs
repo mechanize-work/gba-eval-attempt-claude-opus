@@ -655,6 +655,26 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             bus.tick(40);
             true
         }
+        0x03 => {
+            // Stop: set IME=1, enter low-power mode. CPU stays halted until a
+            // KEYPAD or GAMEPAK IRQ occurs.
+            bus.ime = true;
+            bus.stopped = true;
+            bus.halted = true;
+            bus.tick(40);
+            true
+        }
+        0x27 => {
+            // CustomHalt: write r2's low byte to HALTCNT (controls Halt/Stop).
+            let val = cpu.r[2] as u8;
+            if val & 0x80 != 0 {
+                bus.stopped = true;
+            } else {
+                bus.halted = true;
+            }
+            bus.tick(40);
+            true
+        }
         0x06 => {
             // Div: r0 = r0 / r1, r1 = r0 % r1, r3 = abs(quotient)
             let n = cpu.r[0] as i32;
@@ -1117,6 +1137,89 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             // Flush remaining halfword if needed
             if halfword_dst && hbuf_count > 0 {
                 bus.write16(dp.wrapping_sub(1) & !1, hbuf);
+            }
+            true
+        }
+        0x13 => {
+            // HuffUnComp: r0 = src ptr, r1 = dst ptr.
+            // Header u32: bits 0-3 = chunk size (4 or 8 bits per output unit),
+            // bits 8-31 = decompressed size in bytes.
+            let src = cpu.r[0];
+            let dst = cpu.r[1];
+            let header = bus.read32(src & !3);
+            let chunk_bits = (header & 0xF) as u32;
+            let dec_size = (header >> 8) as u32;
+            let chunks_per_word = 32 / chunk_bits.max(1);
+            let chunk_mask = (1u32 << chunk_bits) - 1;
+            // Tree starts at src+4. First byte = (tree_bytes/2) - 1, so tree
+            // table spans (tree_size+1)*2 bytes from src+5.
+            let tree_size_byte = bus.read8(src.wrapping_add(4)) as u32;
+            let bitstream_start = src.wrapping_add(4 + (tree_size_byte + 1) * 2);
+            // Snapshot the tree into a local buffer to make traversal cheap.
+            let tree_len = ((tree_size_byte + 1) * 2) as usize;
+            let mut tree = vec![0u8; tree_len.max(2)];
+            for i in 0..tree_len {
+                tree[i] = bus.read8(src.wrapping_add(5 + i as u32));
+            }
+            // Root is tree[1] (first byte of root pair after the size byte;
+            // tree_size byte at offset 0 of `tree` buffer is the size, but
+            // we sliced from src+5 so tree[0] is actually the first node...
+            // wait: we copied from src+5 onwards, so tree[0] = first node of
+            // root pair. Actually the root is the first internal node at the
+            // start of the tree data (position 0 in our buffer).
+            let mut node_idx: usize = 0;
+            let mut node = tree[node_idx];
+            let mut bp = bitstream_start;
+            let mut written: u32 = 0;
+            let mut chunks_in_word: u32 = 0;
+            let mut out_word: u32 = 0;
+            let mut bit_count: u32 = 0;
+            let mut current_bits: u32 = 0;
+            let mut current_byte_count: u32 = 0;
+            // Process bitstream a 32-bit word at a time.
+            loop {
+                if written >= dec_size { break; }
+                if bit_count == 0 {
+                    current_bits = bus.read32(bp & !3);
+                    bp = bp.wrapping_add(4);
+                    bit_count = 32;
+                }
+                // Take MSB first
+                let bit = (current_bits >> 31) & 1;
+                current_bits <<= 1;
+                bit_count -= 1;
+                // Compute child position. children_pair = ((node_idx & ~1) +
+                // ((node & 0x3F) + 1) * 2). Children offset relative to tree
+                // base.
+                let pair = (node_idx & !1) + ((node as usize & 0x3F) + 1) * 2;
+                let child_idx = pair + (bit as usize);
+                let leaf_flag = if bit == 0 { node & 0x80 } else { node & 0x40 };
+                if child_idx >= tree.len() { break; }
+                let child = tree[child_idx];
+                if leaf_flag != 0 {
+                    // Leaf: emit data
+                    let symbol = child as u32 & chunk_mask;
+                    out_word |= symbol << current_byte_count;
+                    current_byte_count += chunk_bits;
+                    chunks_in_word += 1;
+                    if chunks_in_word >= chunks_per_word {
+                        bus.write32(dst.wrapping_add(written) & !3, out_word);
+                        out_word = 0;
+                        chunks_in_word = 0;
+                        current_byte_count = 0;
+                        written = written.wrapping_add(4);
+                    }
+                    node_idx = 0;
+                    node = tree[0];
+                } else {
+                    // Internal node: descend
+                    node_idx = child_idx;
+                    node = child;
+                }
+            }
+            // Flush any remaining partial word.
+            if chunks_in_word > 0 && written < dec_size {
+                bus.write32(dst.wrapping_add(written) & !3, out_word);
             }
             true
         }
