@@ -1,0 +1,21 @@
+[package]
+name = "gba_emu"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+overflow-checks = false
+debug = false
+strip = true
+
+[profile.dev]
+opt-level = 1
+panic = "abort"
+overflow-checks = false
