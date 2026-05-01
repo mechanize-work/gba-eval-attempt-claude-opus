@@ -498,7 +498,9 @@ impl Apu {
             0x084 => {
                 let was_on = self.soundcnt_x & 0x80 != 0;
                 let now_on = val & 0x80 != 0;
-                self.soundcnt_x = (self.soundcnt_x & 0x000F) | (val & 0x0080);
+                // Channel enable flags (bits 0-3) are read-only — computed
+                // dynamically on read; only bit 7 (master enable) is writable.
+                self.soundcnt_x = val & 0x0080;
                 if was_on && !now_on {
                     // Master disabled — reset channel state and clear PSG/DMA
                     // sound mixers (SOUNDCNT_L/H), matching real hardware which
@@ -515,7 +517,7 @@ impl Apu {
                     self.soundcnt_h = 0;
                 }
             }
-            0x088 => self.soundbias = val,
+            0x088 => self.soundbias = val & 0xC3FF, // bits 10-13 reserved
             0x090..=0x09F => {
                 let off = (addr & 0xF) as usize;
                 let bank = ((!self.ch3.bank) & 1) as usize * 16;
