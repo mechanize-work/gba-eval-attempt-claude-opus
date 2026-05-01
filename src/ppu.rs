@@ -547,11 +547,16 @@ impl Ppu {
 
             let mut x_pos = (attr1 & 0x1FF) as i32;
             if x_pos & 0x100 != 0 { x_pos |= !0x1FF; }
-            let mut yy = y_pos;
-            if yy >= 160 { yy -= 256; }
 
+            // Y is treated as 8-bit unsigned wrapping at 256: a sprite at
+            // y_pos covers screen rows (y_pos + 0)..(y_pos + bh - 1) modulo 256.
+            // Replaces the older "shift by 256 if y_pos >= 160" rule, which
+            // missed the wrap-around portion of large sprites placed at
+            // y_pos < 160 with y_pos + bh > 256 (e.g. double-size affine).
             let line = y as i32;
-            if line < yy || line >= yy + bh { continue; }
+            let sprite_iy_unwrapped = (line - y_pos).rem_euclid(256);
+            if sprite_iy_unwrapped >= bh { continue; }
+            let yy = line - sprite_iy_unwrapped;
 
             let priority = ((attr2 >> 10) & 3) as u8;
             let tile_num_base = (attr2 & 0x3FF) as usize;
@@ -786,8 +791,16 @@ impl Ppu {
         }
         let second_is_target = (layer_bit(second_layer) & bot_target) != 0;
 
-        if semi && second_is_target {
-            return blend_alpha(top_color, second_color, self.bldalpha);
+        if semi {
+            // Semi-transparent OBJs always alpha-blend with the layer below
+            // when that layer is a second target — independent of BLDCNT mode.
+            // If second target is invalid, the OBJ is drawn normally (the
+            // brightness effects do NOT apply to semi-transparent OBJs).
+            return if second_is_target {
+                blend_alpha(top_color, second_color, self.bldalpha)
+            } else {
+                top_color
+            };
         }
         if !top_is_first {
             return top_color;
