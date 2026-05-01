@@ -552,7 +552,12 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     if u && p { addr = addr.wrapping_add(4); } // pre-increment
     if !u && !p { addr = addr.wrapping_add(4); } // post-decrement
 
-    let user_bank = s && (!l || (list & 0x8000) == 0);
+    // S=1 LDM with PC in the list (or empty list, which implicitly transfers
+    // R15) is the LDM(3) "exception return" form — registers go to the
+    // current mode's bank and SPSR is restored. Otherwise (S=1 STM, or S=1
+    // LDM without PC) registers go to/from the USER bank (LDM/STM(2)).
+    let pc_in_list = (list & 0x8000) != 0 || empty;
+    let user_bank = s && (!l || !pc_in_list);
     let saved_mode = cpu.mode();
     if user_bank {
         cpu.switch_mode(super::MODE_USER);
@@ -602,6 +607,12 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         if l {
             cpu.r[15] = bus.read32(addr & !3);
             cpu.flush_pipeline(bus);
+            // Empty-list LDM transfers PC, so an S=1 form should restore
+            // SPSR (LDM(3) semantics) — defer until after writeback so the
+            // base-register update applies to the OLD mode's bank.
+            if s {
+                pending_spsr_restore = true;
+            }
         } else {
             bus.write32(addr & !3, cpu.r[15].wrapping_add(4));
         }
