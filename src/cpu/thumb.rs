@@ -230,13 +230,8 @@ fn fmt5(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
     let h2 = op & 0x40 != 0;
     let rs = ((op >> 3) & 7) as usize | if h2 { 8 } else { 0 };
     let rd = (op & 7) as usize | if h1 { 8 } else { 0 };
-    let mut a = cpu.r[rd];
-    let mut b = cpu.r[rs];
-    if rd == 15 { a = a.wrapping_add(2); } // already +4 thumb; wait actually pipeline already ahead
-    // Note: r[15] in thumb is currentPC + 4 (one ahead). Most PC-relative code in fmt5 expects PC = address+4
-    let _ = a;
-    let _ = b;
-    a = cpu.r[rd]; b = cpu.r[rs];
+    let a = cpu.r[rd];
+    let b = cpu.r[rs];
     match opc {
         0 => {
             let r = a.wrapping_add(b);
