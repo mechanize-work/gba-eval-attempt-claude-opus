@@ -168,10 +168,10 @@ impl Bus {
                 self.halted = false;
             }
         }
-        if ppu_events.vblank_start {
+        for _ in 0..ppu_events.vblank_count {
             self.dma.on_vblank();
         }
-        if ppu_events.hblank_start {
+        for _ in 0..ppu_events.hblank_count {
             self.dma.on_hblank();
         }
 

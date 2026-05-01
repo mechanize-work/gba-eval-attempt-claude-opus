@@ -6,8 +6,11 @@ pub const FB_LEN: usize = SCREEN_W * SCREEN_H;
 
 pub struct PpuEvents {
     pub irqs: u16,
-    pub hblank_start: bool,
-    pub vblank_start: bool,
+    /// Count of HBlank-start events during this tick batch — multiple HBlanks
+    /// can occur in a single long tick, and each must trigger HBlank-DMA.
+    pub hblank_count: u32,
+    /// Count of VBlank-start events during this tick batch.
+    pub vblank_count: u32,
 }
 
 pub struct Ppu {
@@ -223,7 +226,7 @@ impl Ppu {
     }
 
     pub fn step(&mut self, cycles: u32) -> PpuEvents {
-        let mut evt = PpuEvents { irqs: 0, hblank_start: false, vblank_start: false };
+        let mut evt = PpuEvents { irqs: 0, hblank_count: 0, vblank_count: 0 };
         let mut remaining = cycles;
         while remaining > 0 {
             // Determine the next event boundary: hblank start (dot=960), or end of line (dot=1232)
@@ -238,7 +241,7 @@ impl Ppu {
                 }
                 if self.vcount < 160 {
                     self.render_line(self.vcount as usize);
-                    evt.hblank_start = true;
+                    evt.hblank_count += 1;
                     self.bg2x_internal = self.bg2x_internal.wrapping_add(self.bg2pb as i32);
                     self.bg2y_internal = self.bg2y_internal.wrapping_add(self.bg2pd as i32);
                     self.bg3x_internal = self.bg3x_internal.wrapping_add(self.bg3pb as i32);
@@ -268,7 +271,7 @@ impl Ppu {
                 }
                 if self.vcount == 160 {
                     self.dispstat |= 0x01;
-                    evt.vblank_start = true;
+                    evt.vblank_count += 1;
                     if self.dispstat & 0x08 != 0 {
                         evt.irqs |= IRQ_VBLANK;
                     }
