@@ -516,7 +516,11 @@ fn fmt16(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
 }
 
 // Format 17: SWI
-fn fmt17(cpu: &mut Cpu, bus: &mut Bus, _op: u16) -> u32 {
+fn fmt17(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let swi_num = (op & 0xFF) as u8;
+    if hle_swi(cpu, bus, swi_num) {
+        return 3;
+    }
     let return_pc = cpu.r[15].wrapping_sub(2);
     let cpsr = cpu.cpsr;
     cpu.switch_mode(MODE_SVC);
@@ -527,6 +531,102 @@ fn fmt17(cpu: &mut Cpu, bus: &mut Bus, _op: u16) -> u32 {
     cpu.r[15] = 0x08;
     cpu.flush_pipeline(bus);
     3
+}
+
+/// High-level emulation of selected BIOS SWI calls. Returns true if handled
+/// (and the SWI should not be dispatched to BIOS).
+pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
+    match num {
+        0x06 => {
+            // Div: r0 = r0 / r1, r1 = r0 % r1, r3 = abs(quotient)
+            let n = cpu.r[0] as i32;
+            let d = cpu.r[1] as i32;
+            if d == 0 { return false; } // BIOS does some special handling — fall through
+            let q = n.wrapping_div(d);
+            let r = n.wrapping_rem(d);
+            cpu.r[0] = q as u32;
+            cpu.r[1] = r as u32;
+            cpu.r[3] = (q.wrapping_abs()) as u32;
+            true
+        }
+        0x07 => {
+            // DivArm: r0/r1 with args swapped (r0 = denom, r1 = num)
+            let n = cpu.r[1] as i32;
+            let d = cpu.r[0] as i32;
+            if d == 0 { return false; }
+            let q = n.wrapping_div(d);
+            let r = n.wrapping_rem(d);
+            cpu.r[0] = q as u32;
+            cpu.r[1] = r as u32;
+            cpu.r[3] = (q.wrapping_abs()) as u32;
+            true
+        }
+        0x0B => {
+            // CpuSet: copy/fill, halfword/word at a time
+            let mut src = cpu.r[0];
+            let mut dst = cpu.r[1];
+            let len_mode = cpu.r[2];
+            let count = (len_mode & 0x1FFFFF) as u32;
+            let fill = len_mode & (1 << 24) != 0;
+            let word = len_mode & (1 << 26) != 0;
+            if word {
+                if fill {
+                    let v = bus.read32(src & !3);
+                    for _ in 0..count {
+                        bus.write32(dst & !3, v);
+                        dst = dst.wrapping_add(4);
+                    }
+                } else {
+                    for _ in 0..count {
+                        let v = bus.read32(src & !3);
+                        bus.write32(dst & !3, v);
+                        src = src.wrapping_add(4);
+                        dst = dst.wrapping_add(4);
+                    }
+                }
+            } else {
+                if fill {
+                    let v = bus.read16(src & !1);
+                    for _ in 0..count {
+                        bus.write16(dst & !1, v);
+                        dst = dst.wrapping_add(2);
+                    }
+                } else {
+                    for _ in 0..count {
+                        let v = bus.read16(src & !1);
+                        bus.write16(dst & !1, v);
+                        src = src.wrapping_add(2);
+                        dst = dst.wrapping_add(2);
+                    }
+                }
+            }
+            true
+        }
+        0x0C => {
+            // CpuFastSet: copy/fill 32 bytes (8 words) at a time, count rounded down to 8
+            let mut src = cpu.r[0];
+            let mut dst = cpu.r[1];
+            let len_mode = cpu.r[2];
+            let count = ((len_mode & 0x1FFFFF) as u32) & !7; // round down to 8
+            let fill = len_mode & (1 << 24) != 0;
+            if fill {
+                let v = bus.read32(src & !3);
+                for _ in 0..count {
+                    bus.write32(dst & !3, v);
+                    dst = dst.wrapping_add(4);
+                }
+            } else {
+                for _ in 0..count {
+                    let v = bus.read32(src & !3);
+                    bus.write32(dst & !3, v);
+                    src = src.wrapping_add(4);
+                    dst = dst.wrapping_add(4);
+                }
+            }
+            true
+        }
+        _ => false,
+    }
 }
 
 // Format 18: Unconditional branch

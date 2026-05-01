@@ -84,7 +84,12 @@ fn op_bx(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     3
 }
 
-fn op_swi(cpu: &mut Cpu, bus: &mut Bus, _op: u32) -> u32 {
+fn op_swi(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
+    // ARM SWI uses byte (op >> 16) & 0xFF as the call number on ARM7TDMI BIOS
+    let swi_num = ((op >> 16) & 0xFF) as u8;
+    if super::thumb::hle_swi(cpu, bus, swi_num) {
+        return 3;
+    }
     let return_pc = cpu.r[15].wrapping_sub(4);
     let cpsr = cpu.cpsr;
     cpu.switch_mode(MODE_SVC);
@@ -435,6 +440,13 @@ fn op_ldr_str(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         } else {
             read_rotated_word(bus, addr)
         };
+        // Add waitstate for slow memory regions
+        let region = (addr >> 24) & 0xF;
+        cycles += match region {
+            0x2 => if b { 0 } else { 3 },  // EWRAM: word read = 6 cycles total
+            0x8..=0xD => if b { 0 } else { 5 }, // ROM: word read = 8 cycles total
+            _ => 0,
+        };
         if post {
             let new = if u { cpu.r[rn].wrapping_add(offset) } else { cpu.r[rn].wrapping_sub(offset) };
             cpu.r[rn] = new;
@@ -462,7 +474,13 @@ fn op_ldr_str(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         } else if w {
             cpu.r[rn] = addr;
         }
-        return 2;
+        let region = (addr >> 24) & 0xF;
+        let extra = match region {
+            0x2 => if b { 0 } else { 3 },  // EWRAM word write
+            0x8..=0xD => 1, // ROM (rare to write but adds wait)
+            _ => 0,
+        };
+        return 2 + extra;
     }
     cycles
 }

@@ -243,9 +243,6 @@ impl Cpu {
     pub fn step(&mut self, bus: &mut Bus) -> u32 {
         if bus.halted {
             bus.run_dma();
-            // Step in chunks proportional to time-to-next-event for efficiency.
-            // Use 32 cycles (close to one HBlank period) so we don't over-shoot
-            // events but we also don't waste loop overhead.
             let cycles = 32;
             bus.tick(cycles);
             if (bus.ie & bus.if_) != 0 {
