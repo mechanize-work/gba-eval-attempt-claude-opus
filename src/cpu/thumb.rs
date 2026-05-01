@@ -1,0 +1,566 @@
+use crate::bus::Bus;
+use super::alu::{add_with_carry, set_nz, shift, sub_with_borrow};
+use super::{cond_passed, Cpu, FLAG_C, FLAG_T, FLAG_V, FLAG_Z, MODE_SVC};
+
+pub fn execute(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    match (op >> 13) & 0x7 {
+        0b000 => fmt1_2(cpu, op),
+        0b001 => fmt3(cpu, op),
+        0b010 => {
+            if op & 0x1000 == 0 {
+                if op & 0x0800 == 0 {
+                    if op & 0x0400 != 0 {
+                        fmt5(cpu, bus, op)
+                    } else {
+                        fmt4(cpu, op)
+                    }
+                } else {
+                    fmt6(cpu, bus, op)
+                }
+            } else {
+                if op & 0x0200 != 0 {
+                    fmt8(cpu, bus, op)
+                } else {
+                    fmt7(cpu, bus, op)
+                }
+            }
+        }
+        0b011 => fmt9(cpu, bus, op),
+        0b100 => {
+            if op & 0x1000 != 0 {
+                fmt11(cpu, bus, op)
+            } else {
+                fmt10(cpu, bus, op)
+            }
+        }
+        0b101 => {
+            if op & 0x1000 != 0 {
+                if op & 0x0400 != 0 {
+                    fmt14(cpu, bus, op)
+                } else {
+                    fmt13(cpu, op)
+                }
+            } else {
+                fmt12(cpu, op)
+            }
+        }
+        0b110 => {
+            if op & 0x1000 == 0 {
+                fmt15(cpu, bus, op)
+            } else if (op >> 8) & 0xF == 0xF {
+                fmt17(cpu, bus, op)
+            } else {
+                fmt16(cpu, bus, op)
+            }
+        }
+        0b111 => {
+            if op & 0x1000 == 0 {
+                fmt18(cpu, bus, op)
+            } else {
+                fmt19(cpu, bus, op)
+            }
+        }
+        _ => 1,
+    }
+}
+
+// Format 1: LSL/LSR/ASR Rd, Rs, #Imm5
+// Format 2: ADD/SUB Rd, Rs, Rn / #Imm3
+fn fmt1_2(cpu: &mut Cpu, op: u16) -> u32 {
+    let opc = (op >> 11) & 3;
+    let rd = (op & 7) as usize;
+    let rs = ((op >> 3) & 7) as usize;
+    if opc == 3 {
+        // ADD/SUB
+        let i = op & 0x0400 != 0;
+        let sub = op & 0x0200 != 0;
+        let rn_or_imm = ((op >> 6) & 7) as u32;
+        let v = if i { rn_or_imm } else { cpu.r[rn_or_imm as usize] };
+        let (r, c, vf) = if sub { sub_with_borrow(cpu.r[rs], v, 1) }
+                        else { add_with_carry(cpu.r[rs], v, 0) };
+        cpu.r[rd] = r;
+        cpu.set_flag(FLAG_C, c);
+        cpu.set_flag(FLAG_V, vf);
+        set_nz(cpu, r);
+    } else {
+        let amt = ((op >> 6) & 0x1F) as u32;
+        let (r, c) = shift(opc as u32, cpu.r[rs], amt, cpu.flag(FLAG_C), true);
+        cpu.r[rd] = r;
+        cpu.set_flag(FLAG_C, c);
+        set_nz(cpu, r);
+    }
+    1
+}
+
+// Format 3: MOV/CMP/ADD/SUB Rd, #Imm8
+fn fmt3(cpu: &mut Cpu, op: u16) -> u32 {
+    let opc = (op >> 11) & 3;
+    let rd = ((op >> 8) & 7) as usize;
+    let imm = (op & 0xFF) as u32;
+    let rd_val = cpu.r[rd];
+    match opc {
+        0 => {
+            cpu.r[rd] = imm;
+            set_nz(cpu, imm);
+        }
+        1 => {
+            let (r, c, v) = sub_with_borrow(rd_val, imm, 1);
+            cpu.set_flag(FLAG_C, c);
+            cpu.set_flag(FLAG_V, v);
+            set_nz(cpu, r);
+        }
+        2 => {
+            let (r, c, v) = add_with_carry(rd_val, imm, 0);
+            cpu.r[rd] = r;
+            cpu.set_flag(FLAG_C, c);
+            cpu.set_flag(FLAG_V, v);
+            set_nz(cpu, r);
+        }
+        3 => {
+            let (r, c, v) = sub_with_borrow(rd_val, imm, 1);
+            cpu.r[rd] = r;
+            cpu.set_flag(FLAG_C, c);
+            cpu.set_flag(FLAG_V, v);
+            set_nz(cpu, r);
+        }
+        _ => unreachable!(),
+    }
+    1
+}
+
+// Format 4: ALU operations
+fn fmt4(cpu: &mut Cpu, op: u16) -> u32 {
+    let opc = (op >> 6) & 0xF;
+    let rs = ((op >> 3) & 7) as usize;
+    let rd = (op & 7) as usize;
+    let a = cpu.r[rd];
+    let b = cpu.r[rs];
+    let c_in = cpu.flag(FLAG_C);
+    let mut cycles = 1;
+    match opc {
+        0x0 => { let r = a & b; cpu.r[rd] = r; set_nz(cpu, r); }
+        0x1 => { let r = a ^ b; cpu.r[rd] = r; set_nz(cpu, r); }
+        0x2 => {
+            let amt = b & 0xFF;
+            let (r, c) = shift(0, a, amt, c_in, false);
+            cpu.r[rd] = r;
+            cpu.set_flag(FLAG_C, c);
+            set_nz(cpu, r);
+            cycles += 1;
+        }
+        0x3 => {
+            let amt = b & 0xFF;
+            let (r, c) = shift(1, a, amt, c_in, false);
+            cpu.r[rd] = r;
+            cpu.set_flag(FLAG_C, c);
+            set_nz(cpu, r);
+            cycles += 1;
+        }
+        0x4 => {
+            let amt = b & 0xFF;
+            let (r, c) = shift(2, a, amt, c_in, false);
+            cpu.r[rd] = r;
+            cpu.set_flag(FLAG_C, c);
+            set_nz(cpu, r);
+            cycles += 1;
+        }
+        0x5 => {
+            let (r, c, v) = add_with_carry(a, b, c_in as u32);
+            cpu.r[rd] = r;
+            cpu.set_flag(FLAG_C, c);
+            cpu.set_flag(FLAG_V, v);
+            set_nz(cpu, r);
+        }
+        0x6 => {
+            let (r, c, v) = sub_with_borrow(a, b, c_in as u32);
+            cpu.r[rd] = r;
+            cpu.set_flag(FLAG_C, c);
+            cpu.set_flag(FLAG_V, v);
+            set_nz(cpu, r);
+        }
+        0x7 => {
+            let amt = b & 0xFF;
+            let (r, c) = shift(3, a, amt, c_in, false);
+            cpu.r[rd] = r;
+            cpu.set_flag(FLAG_C, c);
+            set_nz(cpu, r);
+            cycles += 1;
+        }
+        0x8 => {
+            let r = a & b;
+            set_nz(cpu, r);
+        }
+        0x9 => {
+            let (r, c, v) = sub_with_borrow(0, b, 1);
+            cpu.r[rd] = r;
+            cpu.set_flag(FLAG_C, c);
+            cpu.set_flag(FLAG_V, v);
+            set_nz(cpu, r);
+        }
+        0xA => {
+            let (r, c, v) = sub_with_borrow(a, b, 1);
+            cpu.set_flag(FLAG_C, c);
+            cpu.set_flag(FLAG_V, v);
+            set_nz(cpu, r);
+        }
+        0xB => {
+            let (r, c, v) = add_with_carry(a, b, 0);
+            cpu.set_flag(FLAG_C, c);
+            cpu.set_flag(FLAG_V, v);
+            set_nz(cpu, r);
+        }
+        0xC => { let r = a | b; cpu.r[rd] = r; set_nz(cpu, r); }
+        0xD => {
+            let r = a.wrapping_mul(b);
+            cpu.r[rd] = r;
+            set_nz(cpu, r);
+            cycles += 3;
+        }
+        0xE => { let r = a & !b; cpu.r[rd] = r; set_nz(cpu, r); }
+        0xF => { let r = !b; cpu.r[rd] = r; set_nz(cpu, r); }
+        _ => unreachable!(),
+    }
+    cycles
+}
+
+// Format 5: Hi register / branch exchange
+fn fmt5(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let opc = (op >> 8) & 3;
+    let h1 = op & 0x80 != 0;
+    let h2 = op & 0x40 != 0;
+    let rs = ((op >> 3) & 7) as usize | if h2 { 8 } else { 0 };
+    let rd = (op & 7) as usize | if h1 { 8 } else { 0 };
+    let mut a = cpu.r[rd];
+    let mut b = cpu.r[rs];
+    if rd == 15 { a = a.wrapping_add(2); } // already +4 thumb; wait actually pipeline already ahead
+    // Note: r[15] in thumb is currentPC + 4 (one ahead). Most PC-relative code in fmt5 expects PC = address+4
+    let _ = a;
+    let _ = b;
+    a = cpu.r[rd]; b = cpu.r[rs];
+    match opc {
+        0 => {
+            let r = a.wrapping_add(b);
+            cpu.r[rd] = r;
+            if rd == 15 {
+                cpu.r[15] &= !1;
+                cpu.flush_pipeline(bus);
+                return 3;
+            }
+        }
+        1 => {
+            let (r, c, v) = sub_with_borrow(a, b, 1);
+            cpu.set_flag(FLAG_C, c);
+            cpu.set_flag(FLAG_V, v);
+            set_nz(cpu, r);
+        }
+        2 => {
+            // MOV
+            cpu.r[rd] = b;
+            if rd == 15 {
+                cpu.r[15] &= !1;
+                cpu.flush_pipeline(bus);
+                return 3;
+            }
+        }
+        3 => {
+            // BX
+            cpu.set_flag(FLAG_T, b & 1 != 0);
+            cpu.r[15] = b & !1;
+            cpu.flush_pipeline(bus);
+            return 3;
+        }
+        _ => unreachable!(),
+    }
+    1
+}
+
+// Format 6: PC-relative load
+fn fmt6(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let rd = ((op >> 8) & 7) as usize;
+    let imm = (op & 0xFF) as u32 * 4;
+    let pc = cpu.r[15] & !2; // word-aligned
+    let addr = pc.wrapping_add(imm);
+    cpu.r[rd] = bus.read32(addr & !3);
+    3
+}
+
+// Format 7: Load/store with register offset
+fn fmt7(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let l = op & 0x0800 != 0;
+    let b = op & 0x0400 != 0;
+    let ro = ((op >> 6) & 7) as usize;
+    let rb = ((op >> 3) & 7) as usize;
+    let rd = (op & 7) as usize;
+    let addr = cpu.r[rb].wrapping_add(cpu.r[ro]);
+    if l {
+        if b { cpu.r[rd] = bus.read8(addr) as u32; }
+        else {
+            let v = bus.read32(addr & !3);
+            let r = (addr & 3) * 8;
+            cpu.r[rd] = v.rotate_right(r);
+        }
+        3
+    } else {
+        if b { bus.write8(addr, cpu.r[rd] as u8); }
+        else { bus.write32(addr & !3, cpu.r[rd]); }
+        2
+    }
+}
+
+// Format 8: Load/store sign-extended byte/halfword
+fn fmt8(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let h = op & 0x0800 != 0;
+    let s = op & 0x0400 != 0;
+    let ro = ((op >> 6) & 7) as usize;
+    let rb = ((op >> 3) & 7) as usize;
+    let rd = (op & 7) as usize;
+    let addr = cpu.r[rb].wrapping_add(cpu.r[ro]);
+    match (s, h) {
+        (false, false) => {
+            // STRH
+            bus.write16(addr & !1, cpu.r[rd] as u16);
+            2
+        }
+        (false, true) => {
+            // LDRH
+            let v = bus.read16(addr & !1) as u32;
+            cpu.r[rd] = if addr & 1 != 0 { v.rotate_right(8) } else { v };
+            3
+        }
+        (true, false) => {
+            // LDRSB
+            cpu.r[rd] = bus.read8(addr) as i8 as i32 as u32;
+            3
+        }
+        (true, true) => {
+            // LDRSH
+            cpu.r[rd] = if addr & 1 != 0 {
+                bus.read8(addr) as i8 as i32 as u32
+            } else {
+                bus.read16(addr) as i16 as i32 as u32
+            };
+            3
+        }
+    }
+}
+
+// Format 9: Load/store with immediate offset
+fn fmt9(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let b = op & 0x1000 != 0;
+    let l = op & 0x0800 != 0;
+    let imm = ((op >> 6) & 0x1F) as u32;
+    let rb = ((op >> 3) & 7) as usize;
+    let rd = (op & 7) as usize;
+    let off = if b { imm } else { imm * 4 };
+    let addr = cpu.r[rb].wrapping_add(off);
+    if l {
+        if b { cpu.r[rd] = bus.read8(addr) as u32; }
+        else {
+            let v = bus.read32(addr & !3);
+            let r = (addr & 3) * 8;
+            cpu.r[rd] = v.rotate_right(r);
+        }
+        3
+    } else {
+        if b { bus.write8(addr, cpu.r[rd] as u8); }
+        else { bus.write32(addr & !3, cpu.r[rd]); }
+        2
+    }
+}
+
+// Format 10: Load/store halfword
+fn fmt10(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let l = op & 0x0800 != 0;
+    let imm = ((op >> 6) & 0x1F) as u32 * 2;
+    let rb = ((op >> 3) & 7) as usize;
+    let rd = (op & 7) as usize;
+    let addr = cpu.r[rb].wrapping_add(imm);
+    if l {
+        let v = bus.read16(addr & !1) as u32;
+        cpu.r[rd] = if addr & 1 != 0 { v.rotate_right(8) } else { v };
+        3
+    } else {
+        bus.write16(addr & !1, cpu.r[rd] as u16);
+        2
+    }
+}
+
+// Format 11: SP-relative load/store
+fn fmt11(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let l = op & 0x0800 != 0;
+    let rd = ((op >> 8) & 7) as usize;
+    let imm = (op & 0xFF) as u32 * 4;
+    let addr = cpu.r[13].wrapping_add(imm);
+    if l {
+        let v = bus.read32(addr & !3);
+        let r = (addr & 3) * 8;
+        cpu.r[rd] = v.rotate_right(r);
+        3
+    } else {
+        bus.write32(addr & !3, cpu.r[rd]);
+        2
+    }
+}
+
+// Format 12: Load address
+fn fmt12(cpu: &mut Cpu, op: u16) -> u32 {
+    let sp = op & 0x0800 != 0;
+    let rd = ((op >> 8) & 7) as usize;
+    let imm = (op & 0xFF) as u32 * 4;
+    if sp {
+        cpu.r[rd] = cpu.r[13].wrapping_add(imm);
+    } else {
+        cpu.r[rd] = (cpu.r[15] & !2).wrapping_add(imm);
+    }
+    1
+}
+
+// Format 13: Add offset to SP
+fn fmt13(cpu: &mut Cpu, op: u16) -> u32 {
+    let s = op & 0x80 != 0;
+    let imm = (op & 0x7F) as u32 * 4;
+    cpu.r[13] = if s { cpu.r[13].wrapping_sub(imm) } else { cpu.r[13].wrapping_add(imm) };
+    1
+}
+
+// Format 14: Push/pop
+fn fmt14(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let l = op & 0x0800 != 0;
+    let r = op & 0x0100 != 0;
+    let list = (op & 0xFF) as u16;
+    let mut count = list.count_ones();
+    if r { count += 1; }
+    let mut cycles = 2;
+    if l {
+        // POP
+        let mut sp = cpu.r[13];
+        for i in 0..8 {
+            if list & (1 << i) != 0 {
+                cpu.r[i] = bus.read32(sp & !3);
+                sp = sp.wrapping_add(4);
+                cycles += 1;
+            }
+        }
+        if r {
+            cpu.r[15] = bus.read32(sp & !3) & !1;
+            sp = sp.wrapping_add(4);
+            cpu.flush_pipeline(bus);
+            cycles += 3;
+        }
+        cpu.r[13] = sp;
+    } else {
+        // PUSH
+        let mut sp = cpu.r[13].wrapping_sub(count * 4);
+        cpu.r[13] = sp;
+        for i in 0..8 {
+            if list & (1 << i) != 0 {
+                bus.write32(sp & !3, cpu.r[i]);
+                sp = sp.wrapping_add(4);
+                cycles += 1;
+            }
+        }
+        if r {
+            bus.write32(sp & !3, cpu.r[14]);
+            cycles += 1;
+        }
+    }
+    cycles
+}
+
+// Format 15: Multiple load/store
+fn fmt15(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let l = op & 0x0800 != 0;
+    let rb = ((op >> 8) & 7) as usize;
+    let list = (op & 0xFF) as u16;
+    let mut addr = cpu.r[rb];
+    let base = addr;
+    let mut cycles = 2;
+    let empty = list == 0;
+    if empty {
+        if l {
+            cpu.r[15] = bus.read32(addr & !3);
+            cpu.flush_pipeline(bus);
+        } else {
+            bus.write32(addr & !3, cpu.r[15].wrapping_add(2));
+        }
+        cpu.r[rb] = base.wrapping_add(0x40);
+        return cycles;
+    }
+    let mut first = true;
+    for i in 0..8 {
+        if list & (1 << i) != 0 {
+            if l {
+                cpu.r[i] = bus.read32(addr & !3);
+            } else {
+                let mut v = cpu.r[i];
+                if first && i == rb {
+                    v = base;
+                }
+                bus.write32(addr & !3, v);
+            }
+            addr = addr.wrapping_add(4);
+            cycles += 1;
+            first = false;
+        }
+    }
+    let loaded_rb = l && (list & (1 << rb) != 0);
+    if !loaded_rb {
+        cpu.r[rb] = addr;
+    }
+    cycles
+}
+
+// Format 16: Conditional branch
+fn fmt16(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let cond = (op >> 8) & 0xF;
+    let off = (op & 0xFF) as i8 as i32 * 2;
+    if !cond_passed(cond as u32, cpu.cpsr) { return 1; }
+    cpu.r[15] = cpu.r[15].wrapping_add(off as u32);
+    cpu.flush_pipeline(bus);
+    3
+}
+
+// Format 17: SWI
+fn fmt17(cpu: &mut Cpu, bus: &mut Bus, _op: u16) -> u32 {
+    let return_pc = cpu.r[15].wrapping_sub(2);
+    let cpsr = cpu.cpsr;
+    cpu.switch_mode(MODE_SVC);
+    cpu.spsr = cpsr;
+    cpu.r[14] = return_pc;
+    cpu.set_flag(FLAG_T, false);
+    cpu.cpsr |= 0x80;
+    cpu.r[15] = 0x08;
+    cpu.flush_pipeline(bus);
+    3
+}
+
+// Format 18: Unconditional branch
+fn fmt18(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let off11 = (op & 0x7FF) as u32;
+    let mut off = off11 << 1;
+    if off & 0x800 != 0 { off |= 0xFFFF_F000; }
+    cpu.r[15] = cpu.r[15].wrapping_add(off);
+    cpu.flush_pipeline(bus);
+    3
+}
+
+// Format 19: Long branch with link
+fn fmt19(cpu: &mut Cpu, bus: &mut Bus, op: u16) -> u32 {
+    let h = op & 0x0800 != 0;
+    let off11 = (op & 0x7FF) as u32;
+    if !h {
+        // High part
+        let mut off = off11 << 12;
+        if off & 0x40_0000 != 0 { off |= 0xFF80_0000; }
+        cpu.r[14] = cpu.r[15].wrapping_add(off);
+        1
+    } else {
+        let lr = cpu.r[14];
+        let new_pc = lr.wrapping_add(off11 << 1);
+        let return_lr = cpu.r[15].wrapping_sub(2) | 1;
+        cpu.r[14] = return_lr;
+        cpu.r[15] = new_pc;
+        cpu.flush_pipeline(bus);
+        3
+    }
+}
