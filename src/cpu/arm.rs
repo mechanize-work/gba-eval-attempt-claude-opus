@@ -361,13 +361,16 @@ fn op_swp(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     let rd = ((op >> 12) & 0xF) as usize;
     let rm = (op & 0xF) as usize;
     let addr = cpu.r[rn];
+    // STR R15 stores PC+12 on ARM7TDMI (4 ahead of normal exec_pc+8 PC).
+    let mut rm_val = cpu.r[rm];
+    if rm == 15 { rm_val = rm_val.wrapping_add(4); }
     if byte {
         let v = bus.read8(addr);
-        bus.write8(addr, cpu.r[rm] as u8);
+        bus.write8(addr, rm_val as u8);
         cpu.r[rd] = v as u32;
     } else {
         let v = read_rotated_word(bus, addr);
-        bus.write32(addr, cpu.r[rm]);
+        bus.write32(addr, rm_val);
         cpu.r[rd] = v;
     }
     4
@@ -427,8 +430,10 @@ fn op_halfword(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
             _ => 0,
         };
     } else {
-        let v = cpu.r[rd] as u16;
-        bus.write16(addr & !1, v);
+        // STR R15 stores PC+12 on ARM7TDMI (4 ahead of normal exec_pc+8 PC).
+        let mut v = cpu.r[rd] as u32;
+        if rd == 15 { v = v.wrapping_add(4); }
+        bus.write16(addr & !1, v as u16);
         cycles = 2;
         let region = (addr >> 24) & 0xF;
         cycles += match region {
