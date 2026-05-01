@@ -113,8 +113,33 @@ impl DmaController {
         }
     }
 
-    pub fn request_fifo_a(&mut self) { self.fifo_a_pending = true; }
-    pub fn request_fifo_b(&mut self) { self.fifo_b_pending = true; }
+    pub fn request_fifo_a(&mut self) {
+        self.fifo_a_pending = true;
+        // Find DMA1 or DMA2 with timing=3 and dest=0x040000A0
+        for ch in [1, 2] {
+            let c = &mut self.ch[ch];
+            if c.cnt_h & 0x8000 != 0 && (c.cnt_h >> 12) & 3 == 3
+                && (c.dad & 0x07FF_FFFF) == 0x040000A0
+            {
+                c.active = true;
+                c.count = 4; // FIFO transfers 4 words
+                break;
+            }
+        }
+    }
+    pub fn request_fifo_b(&mut self) {
+        self.fifo_b_pending = true;
+        for ch in [1, 2] {
+            let c = &mut self.ch[ch];
+            if c.cnt_h & 0x8000 != 0 && (c.cnt_h >> 12) & 3 == 3
+                && (c.dad & 0x07FF_FFFF) == 0x040000A4
+            {
+                c.active = true;
+                c.count = 4;
+                break;
+            }
+        }
+    }
 }
 
 /// Free-function step so we can take &mut Bus.

@@ -268,11 +268,17 @@ impl Cpu {
 
         let thumb = self.thumb_mode();
         let opcode = self.pipeline[0];
+        // Add wait state for fetching from ROM (gamepak)
+        let pc_region = (self.r[15] >> 24) & 0xF;
+        let fetch_wait = if pc_region >= 0x8 && pc_region <= 0xD {
+            if thumb { 1 } else { 1 }
+        } else { 0 };
         let cycles = if thumb {
             thumb::execute(self, bus, opcode as u16)
         } else {
             arm::execute(self, bus, opcode)
         };
+        let cycles = cycles + fetch_wait;
 
         if !self.pipeline_valid {
             // A branch occurred; pipeline will be refilled at start of next step.
