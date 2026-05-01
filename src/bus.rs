@@ -116,6 +116,9 @@ impl Bus {
         self.internal_memory_control = 0;
         self.open_bus = 0;
         self.cycles = 0;
+        self.last_bios_fetch = 0xE129F000;
+        self.outside_bios = false;
+        self.write_count_by_region = [0; 16];
     }
 
     pub fn raise_irq(&mut self, mask: u16) {

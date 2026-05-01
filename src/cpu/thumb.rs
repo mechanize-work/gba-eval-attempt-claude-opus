@@ -622,6 +622,19 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
             let mode = bus.iwram[0x7FFA];
             for b in bus.iwram[0x7E00..0x8000].iter_mut() { *b = 0; }
             cpu.r = [0; 16];
+            // Clear ALL banked registers (R8-R14 in each non-current mode +
+            // SPSRs); real BIOS SoftReset zeros these, not just the live regs.
+            cpu.r8_fiq = 0; cpu.r9_fiq = 0; cpu.r10_fiq = 0; cpu.r11_fiq = 0;
+            cpu.r12_fiq = 0; cpu.r13_fiq = 0; cpu.r14_fiq = 0;
+            cpu.r8_usr = 0; cpu.r9_usr = 0; cpu.r10_usr = 0; cpu.r11_usr = 0;
+            cpu.r12_usr = 0; cpu.r14_usr = 0;
+            cpu.r14_irq = 0;
+            cpu.r14_svc = 0;
+            cpu.r13_abt = 0; cpu.r14_abt = 0;
+            cpu.r13_und = 0; cpu.r14_und = 0;
+            cpu.spsr_fiq = 0; cpu.spsr_irq = 0; cpu.spsr_svc = 0;
+            cpu.spsr_abt = 0; cpu.spsr_und = 0;
+            cpu.spsr = 0;
             // Per BIOS spec: SYSTEM mode, IRQs/FIQs masked at CPSR level.
             cpu.cpsr = super::MODE_SYSTEM | super::FLAG_I | super::FLAG_F;
             cpu.r13_svc = 0x03007FE0;

@@ -87,6 +87,19 @@ impl Cpu {
 
     pub fn reset(&mut self) {
         self.r = [0; 16];
+        // Clear banked registers and SPSRs — real hardware reset leaves
+        // them undefined, but zero is what Cpu::new uses, so we mirror
+        // that here to keep cold-reset and post-execution reset consistent.
+        self.r8_fiq = 0; self.r9_fiq = 0; self.r10_fiq = 0; self.r11_fiq = 0;
+        self.r12_fiq = 0; self.r13_fiq = 0; self.r14_fiq = 0;
+        self.r8_usr = 0; self.r9_usr = 0; self.r10_usr = 0; self.r11_usr = 0;
+        self.r12_usr = 0; self.r14_usr = 0;
+        self.r14_irq = 0;
+        self.r14_svc = 0;
+        self.r13_abt = 0; self.r14_abt = 0;
+        self.r13_und = 0; self.r14_und = 0;
+        self.spsr_fiq = 0; self.spsr_irq = 0; self.spsr_svc = 0;
+        self.spsr_abt = 0; self.spsr_und = 0;
         self.cpsr = MODE_SVC | FLAG_I | FLAG_F;
         self.spsr = 0;
         self.r13_svc = 0x03007FE0;

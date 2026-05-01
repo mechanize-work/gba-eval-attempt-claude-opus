@@ -623,9 +623,12 @@ fn op_ldm_stm(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     }
 
     if w {
-        // Don't writeback if rn was loaded
-        let loaded_rn = l && (list & (1 << rn) != 0);
-        if !loaded_rn {
+        // Suppress writeback only when the loaded value actually went into
+        // the CURRENT mode's Rn. For LDM(2) (user_bank=true), the load went
+        // to USER's Rn — the current mode's Rn is untouched and writeback
+        // must still apply.
+        let loaded_into_current_rn = l && (list & (1 << rn) != 0) && !user_bank;
+        if !loaded_into_current_rn {
             cpu.r[rn] = writeback_addr;
         }
     }
