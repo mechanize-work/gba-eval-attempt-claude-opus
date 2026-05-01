@@ -1095,9 +1095,17 @@ pub fn hle_swi(cpu: &mut Cpu, bus: &mut Bus, num: u8) -> bool {
                         let back = disp + 1;
                         for _ in 0..n {
                             if written >= dec_size { break; }
-                            // Read previous byte from output
+                            // Read previous byte from output. In halfword_dst
+                            // mode the most-recent byte may still be in `hbuf`
+                            // (not yet flushed to VRAM); fetch from hbuf in
+                            // that case so back=1 references read the right
+                            // byte rather than stale memory.
                             let read_addr = dp.wrapping_sub(back);
-                            let b = bus.read8(read_addr);
+                            let b = if halfword_dst && hbuf_count == 1 && read_addr == dp.wrapping_sub(1) {
+                                hbuf as u8
+                            } else {
+                                bus.read8(read_addr)
+                            };
                             if halfword_dst {
                                 hbuf |= (b as u16) << (hbuf_count * 8);
                                 hbuf_count += 1;
