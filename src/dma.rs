@@ -79,10 +79,6 @@ impl DmaController {
                     } else {
                         c.active = false;
                     }
-                    if std::env::var("TRACE_DMA").is_ok() {
-                        eprintln!("DMA{} enable: src={:08x} dst={:08x} count={} cnt_h={:04x}",
-                            ch_idx, c.src, c.dst, c.count, val);
-                    }
                 } else if !now_enabled {
                     c.active = false;
                 }

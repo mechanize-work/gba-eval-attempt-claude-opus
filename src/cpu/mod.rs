@@ -93,7 +93,6 @@ impl Cpu {
         self.r13_irq = 0x03007FA0;
         self.r13_usr = 0x03007F00;
         self.r[13] = self.r13_svc;
-        // Start at BIOS — let it run reset entry which sets up SP and jumps to ROM.
         self.r[15] = 0x0000_0000;
         self.pipeline_valid = false;
     }

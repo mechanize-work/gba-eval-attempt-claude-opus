@@ -224,8 +224,13 @@ impl Ppu {
 
     pub fn step(&mut self, cycles: u32) -> PpuEvents {
         let mut evt = PpuEvents { irqs: 0, hblank_start: false, vblank_start: false };
-        for _ in 0..cycles {
-            self.dot += 1;
+        let mut remaining = cycles;
+        while remaining > 0 {
+            // Determine the next event boundary: hblank start (dot=960), or end of line (dot=1232)
+            let next_boundary = if self.dot < 960 { 960 } else { 1232 };
+            let step = (next_boundary - self.dot).min(remaining);
+            self.dot += step;
+            remaining -= step;
             if self.dot == 960 {
                 self.dispstat |= 0x02;
                 if self.dispstat & 0x10 != 0 {
@@ -234,7 +239,6 @@ impl Ppu {
                 if self.vcount < 160 {
                     self.render_line(self.vcount as usize);
                     evt.hblank_start = true;
-                    // Advance affine internal references after each visible scanline
                     self.bg2x_internal = self.bg2x_internal.wrapping_add(self.bg2pb as i32);
                     self.bg2y_internal = self.bg2y_internal.wrapping_add(self.bg2pd as i32);
                     self.bg3x_internal = self.bg3x_internal.wrapping_add(self.bg3pb as i32);

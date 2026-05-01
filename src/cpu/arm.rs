@@ -59,7 +59,9 @@ pub fn execute(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
         // Data processing
         return op_data_processing(cpu, bus, op);
     }
-    // Unknown / undefined
+    if std::env::var("TRACE_UNDEF").is_ok() {
+        eprintln!("UNDEF ARM op={:08x} at PC={:08x}", op, cpu.r[15].wrapping_sub(8));
+    }
     1
 }
 
@@ -87,9 +89,6 @@ fn op_bx(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
 
 fn op_swi(cpu: &mut Cpu, bus: &mut Bus, op: u32) -> u32 {
     let return_pc = cpu.r[15].wrapping_sub(4);
-    if std::env::var("TRACE_SWI").is_ok() {
-        eprintln!("SWI ARM #{:06x} return_pc={:08x}", op & 0xFFFFFF, return_pc);
-    }
     let cpsr = cpu.cpsr;
     cpu.switch_mode(MODE_SVC);
     cpu.spsr = cpsr;
